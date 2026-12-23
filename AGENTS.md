@@ -35,10 +35,10 @@ Upstream's contributor process does not apply here: there is no announcement ste
 
 ## Microsoft Foundry with Entra ID only
 
-- Every model request goes to the configured Foundry resource with a Microsoft Entra access token. Never add API keys, another provider, a local model or any fallback that sends data somewhere else. Enforce this in the main process, not just setup and Settings. The upstream CLI and local speech are disabled; keep the microphone off until a separate voice change is approved.
+- Every model request goes to the configured Foundry resource with a Microsoft Entra access token. Never add API keys, another provider, a local model or any fallback that sends data somewhere else. Enforce this in the main process, not just setup and Settings. The upstream CLI and local speech are disabled. Voice requires opt-in and a manual start. Never use remote speech for approvals.
 - Tokens come from [app/tomputer/entra.js](app/tomputer/entra.js) in the main process. They never reach a renderer, a log, an error message, a saved file, a URL or the environment of a child process. `signedFetch` in [app/tomputer/foundry.js](app/tomputer/foundry.js) adds the token only to requests for the configured resource.
 - Azure resources live in the subscription named **tokubica**. A deployment made for tomputer is named after its model, like `gpt-6.2-sol`.
-- New Foundry capabilities (realtime voice, MAI speech-to-text and text-to-speech, MAI Decision) plug in through `capabilities` in [app/tomputer/foundry.js](app/tomputer/foundry.js) and the shared `Tokens` store. Document each new destination in [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md) before shipping it.
+- New Foundry capabilities plug in through `capabilities` in [app/tomputer/foundry.js](app/tomputer/foundry.js) and the shared `Tokens` store. Open sockets in main only, for the exact allowlisted address with redirects off. Document each new destination in [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md) before shipping it.
 
 ## Start small
 
@@ -80,6 +80,7 @@ npm run check
 
 - Run `npm run smoke` for desktop, renderer or IPC changes. It drives the actual windows in an isolated profile with synthetic Foundry and Entra responses. `npm run smoke:upstream` retains the original scenario for reference; it expects voice onboarding that the fork intentionally omits. Use a normal path (`D:\…`), not a `\\?\D:\…` one.
 - Run `node scripts/tomputer/check-foundry.js` after changing the Foundry or Entra code. It signs in through the Azure CLI and sends only synthetic text and a small synthetic test picture to each Foundry deployment.
+- After voice changes, `node scripts/tomputer/check-voice.js` uses generated Czech audio in memory with the same endpoint and tenant. No capture, playback or actual input. Run live checks only when authorized.
 - For packaging changes run `npm run audit:deps`, `npm run pack -- --publish never` and `npm run dist` without signing credentials. Report unsupported registry checks instead of changing feeds or bypassing checks.
 - Ask the person before any test that sends real desktop input, uses the microphone or shares the real screen.
 

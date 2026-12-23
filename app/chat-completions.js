@@ -98,10 +98,15 @@ class ChatCompletions {
     const turn = pending?.controller ?? new AbortController();
     this.turn = turn;
     try {
-      if (audio && this.speech.recognize) {
+      if (audio && (this.finalTranscript || this.speech.recognize)) {
         this.arm();
-        this.status("Transcribing locally…");
-        text = await this.speech.transcript(audio, turn.signal, pending);
+        // tomputer: a remote recognizer only sees the finished clip.
+        this.status(
+          this.finalTranscript ? "Transcribing…" : "Transcribing locally…",
+        );
+        text = this.finalTranscript
+          ? await this.finalTranscript(audio, turn.signal)
+          : await this.speech.transcript(audio, turn.signal, pending);
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this, pending);
         this.partial?.(text);
@@ -223,7 +228,9 @@ class ChatCompletions {
               "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
             answer += "\n\n" + (this.tr?.(hint) ?? hint);
           }
-          this.done(answer);
+          // tomputer: speak only a final model reply the guard accepted.
+          if (this.done(answer) && !turn.signal.aborted)
+            await this.readAloud?.(answer, turn.signal);
           return;
         }
         if (

@@ -13,9 +13,8 @@ const resourceHost =
   /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\.(?:openai\.azure\.com|services\.ai\.azure\.com|cognitiveservices\.azure\.com)$/;
 
 // What tomputer can ask a Foundry resource for, on which of its hosts, and how
-// each signs in. Only `chat` is built. The others are the plug-in points for
-// later phases. Each was checked live, and docs/tomputer/FOUNDRY.md describes
-// them. Every one takes the same Entra token in an Authorization header, so
+// each signs in. docs/tomputer/FOUNDRY.md describes the live checks.
+// Every one takes the same Entra token in an Authorization header, so
 // sockets must open in the main process, where headers can be set.
 const capabilities = {
   chat: {
@@ -26,7 +25,7 @@ const capabilities = {
   },
   // GPT realtime, e.g. gpt-realtime-2.1. Add ?model=<deployment>.
   realtime: {
-    built: false,
+    built: true,
     scope: scopes.cognitive,
     host: "openai",
     path: "/openai/v1/realtime",
@@ -42,14 +41,14 @@ const capabilities = {
   },
   // Azure Speech fast transcription with MAI-Transcribe (multipart).
   transcribe: {
-    built: false,
+    built: true,
     scope: scopes.cognitive,
     host: "cognitiveservices",
     path: "/speechtotext/transcriptions:transcribe?api-version=2025-10-15",
   },
-  // Azure Speech text to speech with MAI-Voice (SSML in, audio out).
+  // Azure Speech text to speech with MAI-Voice (SSML in, PCM out).
   speech: {
-    built: false,
+    built: true,
     scope: scopes.cognitive,
     host: "cognitiveservices",
     path: "/tts/cognitiveservices/v1",
@@ -90,8 +89,9 @@ function normalizeEndpoint(value) {
 }
 // The address of one capability on the resource. All hosts share its name.
 function addressFor(endpoint, name) {
+  if (!Object.hasOwn(capabilities, name))
+    throw Error("Unknown Foundry capability.");
   const capability = capabilities[name];
-  if (!capability) throw Error("Unknown Foundry capability.");
   const resource = new URL(normalizeEndpoint(endpoint)).hostname.split(".")[0];
   const scheme = capability.protocol === "wss" ? "wss" : "https";
   return `${scheme}://${resource}.${capability.host}.azure.com${capability.path}`;
@@ -127,12 +127,19 @@ function signedFetch({
   endpoint,
   tenantId = "",
   tokens,
-  scope = capabilities.chat.scope,
+  capability = "chat",
   request = fetch,
 }) {
-  const target = normalizeEndpoint(endpoint) + capabilities.chat.path;
+  if (!["chat", "speech", "transcribe"].includes(capability))
+    throw Error("Unexpected Foundry capability.");
+  const { scope } = capabilities[capability];
+  const target =
+    capability === "chat"
+      ? normalizeEndpoint(endpoint) + capabilities.chat.path
+      : addressFor(endpoint, capability);
   return async (url, init = {}) => {
     if (url !== target) throw Error("Unexpected Foundry request address.");
+    init.signal?.throwIfAborted();
     const token = await tokens.get(scope, { tenantId, signal: init.signal });
     init.signal?.throwIfAborted();
     let response;
@@ -177,33 +184,77 @@ function configure({ settings, store } = {}) {
   if (store) tokens = store;
 }
 
+function connection(options) {
+  const { endpoint, tenantId } = options.foundry ?? current();
+  if (!endpoint) throw Error("Connect Microsoft Foundry in Settings first.");
+  return {
+    endpoint: normalizeEndpoint(endpoint),
+    tenantId,
+    tokens: options.tokens ?? tokens,
+  };
+}
+
+// Speech and other non-streaming APIs have small, bounded responses. Never
+// quote the body (or a transport error) when they fail.
+async function post(access, capability, init, limit, request = fetch) {
+  const send = signedFetch({ ...access, capability, request });
+  const response = await send(addressFor(access.endpoint, capability), {
+    ...init,
+    method: "POST",
+  });
+  if (
+    !response.ok ||
+    !response.body ||
+    (capability === "speech" &&
+      !/^audio\/(?:basic|pcm)(?:;|$)/i.test(
+        response.headers.get("content-type"),
+      ))
+  ) {
+    await response.body?.cancel();
+    throw Error(
+      `Foundry ${capability} failed (${response.status}). Check access and model availability.`,
+    );
+  }
+  const parts = [];
+  let size = 0;
+  try {
+    for await (const part of response.body) {
+      init.signal.throwIfAborted();
+      size += part.byteLength;
+      if (size > limit) throw Error("Response too large.");
+      parts.push(part);
+    }
+  } catch {
+    init.signal.throwIfAborted();
+    throw Error(`Invalid Foundry ${capability} response.`);
+  }
+  init.signal.throwIfAborted();
+  return Buffer.concat(parts);
+}
+
 class Foundry extends OpenAI {
   static label = "Microsoft Foundry";
   // Each resource has its own address, set below.
   static endpoint = null;
   constructor(key, options, request = fetch) {
-    const settings = options.foundry || current();
-    if (!settings.endpoint)
-      throw Error("Connect Microsoft Foundry in Settings first.");
+    const settings = connection(options);
     if (!offered(options.model)) throw Error("Unknown Foundry deployment.");
-    super(
-      null,
-      options,
-      signedFetch({ ...settings, tokens: options.tokens || tokens, request }),
-    );
-    this.endpoint =
-      normalizeEndpoint(settings.endpoint) + capabilities.chat.path;
+    super(null, options, signedFetch({ ...settings, request }));
+    this.endpoint = settings.endpoint + capabilities.chat.path;
   }
-  // OpenAI inherits WhisperGateway. Only typed turns are supported here.
+  // The typed client never calls the inherited Whisper gateway. Only a
+  // connected MAI session may submit a finished clip, never a partial.
   async voiceReady() {
     throw Error("Voice is off. Type your request.");
   }
-  audio() {
-    throw Error("Voice is off. Type your request.");
+  audio(bytes) {
+    if (!this.finalTranscript) throw Error("Voice is off. Type your request.");
+    super.audio(bytes);
   }
   async ask(text, audio, pending) {
-    if (audio || pending) throw Error("Voice is off. Type your request.");
-    return super.ask(text);
+    if (pending || (audio && !this.finalTranscript))
+      throw Error("Voice is off. Type your request.");
+    return super.ask(text, audio);
   }
   failure(error) {
     if (error instanceof SignInError)
@@ -274,11 +325,13 @@ module.exports = {
   checkDeployment,
   checkPicture,
   configure,
+  connection,
   foundrySettings,
   models,
   offered,
   normalizeEndpoint,
   normalizeTenant,
+  post,
   signedFetch,
   tokens: () => tokens,
 };

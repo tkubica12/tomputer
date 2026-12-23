@@ -721,6 +721,8 @@ test("a changed Foundry resource does not inherit sharing or skipped reviews", a
     foundry: { endpoint, tenantId: tenant },
     reviewMode: "never",
     shareControls: true,
+    foundryVoice: "mai",
+    voice: true,
   };
   const address = "https://another.openai.azure.com";
   foundry.configure({ store: fakeTokens() });
@@ -749,6 +751,8 @@ test("a changed Foundry resource does not inherit sharing or skipped reviews", a
   assert.equal(next.foundry.endpoint, address);
   assert.equal(next.reviewMode, "matters");
   assert.equal(next.shareControls, false);
+  assert.equal(next.foundryVoice, "off");
+  assert.equal(next.voice, false);
   assert.equal(config.foundry.endpoint, endpoint);
 });
 

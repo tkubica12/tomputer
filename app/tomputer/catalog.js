@@ -28,6 +28,18 @@ const foundryService = {
   ],
 };
 
+const voiceOptions = {
+  foundryVoice: ["off", "mai", "realtime"],
+  maiVoice: [
+    "cs-CZ-Harper:MAI-Voice-2.1-Flash",
+    "cs-CZ-Grant:MAI-Voice-2.1-Flash",
+    "cs-CZ-Harper:MAI-Voice-2.1",
+    "cs-CZ-Grant:MAI-Voice-2.1",
+  ],
+  realtimeVoice: ["marin", "cedar"],
+};
+const realtimeModel = "gpt-realtime-2.1";
+
 // In a window, ai.js declared these names for every later script.
 function addFoundry(list, names) {
   if (!list.includes(foundryService)) list.push(foundryService);
@@ -38,4 +50,4 @@ if (typeof services !== "undefined" && typeof known !== "undefined")
   addFoundry(services, known);
 
 if (typeof module !== "undefined")
-  module.exports = { foundryService, addFoundry };
+  module.exports = { foundryService, addFoundry, voiceOptions, realtimeModel };

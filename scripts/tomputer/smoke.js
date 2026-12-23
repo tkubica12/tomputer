@@ -6,7 +6,7 @@
 // or settings app opens. The Foundry resource and the Entra sign-in are
 // simulated, so nothing leaves the computer: a request to any other address
 // is refused and reported. No microphone, screen sharing or desktop input.
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, desktopCapturer, shell } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -15,6 +15,11 @@ const { setTimeout: wait } = require("node:timers/promises");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tomputer-test-"));
 app.setPath("userData", dir);
+app.commandLine.appendSwitch("mute-audio");
+desktopCapturer.getSources = assert.fail;
+for (const action of ["click", "press", "type", "scroll", "focus"])
+  require("../../app/native")[action] = assert.fail;
+require("../../app/controls/platform").platformAccess = () => ({ close() {} });
 process.env.XDG_CONFIG_HOME = path.join(dir, "xdg");
 app.getPreferredSystemLanguages = () => ["en-US"];
 // Simulate an upgrade with stale upstream settings and environment keys.
@@ -62,6 +67,7 @@ require("../../app/tomputer/foundry").configure({
 
 // A synthetic Foundry resource. Luna answers as if it couldn't see.
 const asked = [];
+let clips = 0;
 const refused = new Set();
 const reply = (text) =>
   new Response(
@@ -87,6 +93,15 @@ const reply = (text) =>
   );
 global.fetch = async (url, init = {}) => {
   const address = URL.parse(String(url));
+  if (
+    url ===
+    require("../../app/tomputer/foundry").addressFor(endpoint, "transcribe")
+  ) {
+    assert.equal(init.headers.Authorization, "Bearer " + token);
+    assert.equal(init.body.get("audio").type, "audio/wav");
+    clips++;
+    return Response.json({ combinedPhrases: [{ text: "Zastav." }] });
+  }
   if (String(url) !== endpoint + "/openai/v1/responses") {
     refused.add(address?.origin || "an invalid address");
     throw Error("The smoke test keeps everything on this computer.");
@@ -137,6 +152,15 @@ const until = async (test, what, seconds = 60) => {
 };
 const preferences = () =>
   fs.readFileSync(path.join(dir, "preferences.json"), "utf8");
+async function picture(window, name) {
+  if (!process.env.SKY_TEST_IMAGES) return;
+  await wait(900);
+  const image = await window.webContents.capturePage();
+  fs.writeFileSync(
+    path.join(process.env.SKY_TEST_IMAGES, `${name}.png`),
+    image.toPNG(),
+  );
+}
 
 app
   .whenReady()
@@ -204,7 +228,7 @@ app
     );
     assert.equal(
       await setup('view.querySelector("h1").textContent'),
-      "Control your PC by typing",
+      "Type or speak to your PC",
     );
     assert.deepEqual(await setup("path()"), [
       "welcome",
@@ -213,10 +237,11 @@ app
       "practice",
       "ready",
     ]);
+    await picture(find("setup"), "welcome");
     await setup('$("next").click(), 0');
     await title("Connect Microsoft Foundry");
     await setup("goBack(), 0");
-    await title("Control your PC by typing");
+    await title("Type or speak to your PC");
     await setup('go("key"), 0');
     await title("Connect Microsoft Foundry");
     await until(
@@ -251,14 +276,7 @@ app
       "The token must not reach the window",
     );
     assert.equal(await setup('$("next").textContent'), "Continue");
-    if (process.env.SKY_TEST_IMAGES) {
-      await wait(900);
-      const image = await find("setup").webContents.capturePage();
-      fs.writeFileSync(
-        path.join(process.env.SKY_TEST_IMAGES, "foundry.png"),
-        image.toPNG(),
-      );
-    }
+    await picture(find("setup"), "foundry");
     assert.equal(JSON.parse(preferences()).foundry, undefined);
     await assert.rejects(
       setup(
@@ -291,12 +309,92 @@ app
     await run('openSettings("main")');
     assert.equal(
       await run('!!$("settings").querySelector("[data-page=voice]")'),
-      false,
+      true,
     );
+    await run('openSettings("voice")');
     assert.equal(
       await run('!!$("settings").querySelector("[data-page=language]")'),
       true,
     );
+    assert.equal(await run("prefs.foundryVoice"), "off");
+    await assert.rejects(
+      setup('sky.invoke("set", "foundryVoice", "mai")'),
+      /setting/,
+    );
+    await assert.rejects(
+      run('sky.invoke("set", "foundryVoice", "whisper")'),
+      /voice/,
+    );
+    await run('$("settings").querySelectorAll(".mds button")[1].click()');
+    await until(() => run('prefs.foundryVoice === "mai"'), "MAI mode");
+    assert.equal(await run("prefs.autoListen || voice"), false);
+    assert.equal(
+      await run('$("settings").innerText.includes("Microsoft Foundry")'),
+      true,
+    );
+    assert.equal(
+      await run('$("settings").innerText.includes("GPT-6.2 Sol")'),
+      true,
+    );
+    await run('$("settings").querySelectorAll(".seg button")[1].click()');
+    await until(
+      () => run('prefs.maiVoice.startsWith("cs-CZ-Grant:")'),
+      "Grant",
+    );
+    await run('$("settings").querySelectorAll(".seg button")[3].click()');
+    await until(() => run('prefs.maiVoice.endsWith("2.1")'), "MAI-Voice 2.1");
+    await picture(bar, "voice-mai");
+    await run('$("settings").querySelectorAll(".mds button")[2].click()');
+    await until(() => run('prefs.foundryVoice === "realtime"'), "Realtime");
+    await run('$("settings").querySelectorAll(".seg button")[1].click()');
+    await until(() => run('prefs.realtimeVoice === "cedar"'), "Cedar");
+    assert.equal(await run('sky.invoke("voice", true)'), undefined);
+    assert.equal(await run('sky.invoke("voice", false, 123)'), undefined);
+    await picture(bar, "voice-realtime");
+    assert(!(await setup("path()")).includes("mic"));
+    await setup('go("voice"), 0');
+    await title("Connect Microsoft Foundry");
+    await run('set("foundryVoice", "mai")');
+    await run("closeSettings()");
+    // A silent Web Audio track, not a device. Forbid all display requests.
+    await run(`(async () => {
+      const audio = new AudioContext({sampleRate:24000});
+      const destination = audio.createMediaStreamDestination();
+      const quiet = audio.createConstantSource();
+      quiet.offset.value = 0;
+      quiet.connect(destination);
+      quiet.start();
+      await audio.resume();
+      window.synthetic = {audio, destination};
+      Object.defineProperties(navigator.mediaDevices, {
+        getUserMedia: {value: async () => destination.stream},
+        getDisplayMedia: {value: async () => { throw Error("No displays in this test."); }},
+      });
+      await beginVoice();
+    })()`);
+    await until(() => run("voice && audioReady"), "synthetic microphone");
+    assert.equal(await run('!!display || $("stop").hidden'), false);
+    bar.webContents.send("ui", "speech", Buffer.alloc(48000));
+    await until(() => run("playback.muted"), "half-duplex reply");
+    bar.webContents.send("ui", "review", true);
+    assert(await run('mode === "waiting" && playback.muted'));
+    bar.webContents.send("ui", "review", false);
+    await until(() => run("!playback.muted"), "end of review");
+    await run(`for (let i = 0; i < 20; i++) sky.send("audio", new Int16Array(480).fill(3000).buffer);
+      for (let i = 0; i < 60; i++) sky.send("audio", new ArrayBuffer(960));`);
+    await until(
+      () => run("!voice && !context && !stream"),
+      "spoken Czech Stop",
+    );
+    assert.equal(clips, 1);
+    assert.equal(asked.length, 3, "spoken Stop must not start a chat request");
+    assert.equal(
+      await run("synthetic.destination.stream.getAudioTracks()[0].readyState"),
+      "ended",
+    );
+    await run("synthetic.audio.close()");
+    await run('set("foundryVoice", "off")');
+    assert.equal(await run('sky.invoke("voice")'), undefined);
     await run('openSettings("ai")');
     await assert.rejects(
       run('sky.invoke("connect", {connection:"foundry",model:"gpt-6-luna"})'),

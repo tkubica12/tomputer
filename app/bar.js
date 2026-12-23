@@ -10,6 +10,7 @@ $("go").append(draw("mic"));
 $("stop").append(draw("stop"));
 
 let prefs,
+  playback, // tomputer: only the active bar plays Foundry PCM
   lesson,
   // What the bar is doing. Only the main process changes it, except for a
   // voice session that is starting here.
@@ -349,6 +350,7 @@ function releaseDisplay() {
 }
 function reset() {
   version++;
+  playback?.stop(); // tomputer
   releaseDisplay();
   clearTimeout(audioTimer);
   context?.close();
@@ -407,7 +409,7 @@ async function startVoice(automatic, trialId) {
       refresh();
     }
     wave.set(loudness(data));
-    sky.send("audio", data);
+    if (!playback?.muted) sky.send("audio", data); // tomputer: never send a reply back as a command
   };
   context
     .createMediaStreamSource(stream)

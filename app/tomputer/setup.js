@@ -10,9 +10,9 @@
       .querySelector(".copy")
       .replaceWith(
         copy(
-          tr("Control your PC by typing"),
+          tr("Type or speak to your PC"),
           tr(
-            "Type a request. Microsoft Foundry can see your screen to help you follow the steps.",
+            "Microsoft Foundry can see your screen to help. Turn on Czech voice in Settings when you’re ready.",
           ),
         ),
       );

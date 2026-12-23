@@ -641,6 +641,7 @@ function reviewMode() {
 // speech server here, people click or use the keys. It never goes to an AI.
 let answer, answered;
 async function canHearAnswer(signal) {
+  if (provider() === "foundry") return false; // tomputer: never use cloud speech for approvals
   if (!voice || !whisperLanguage(config.language)) return false;
   return Promise.race([
     ready("whisper", fetch, signal).then(
@@ -829,15 +830,18 @@ function change(name, value) {
     refreshSettings();
     return settings();
   }
-  const next = setOption(config, name, value);
+  const fork = tomputer.option(config, name, value); // tomputer: strictly typed fork preferences
+  const next = fork ?? setOption(config, name, value);
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
   write(next);
-  if (name === "oneWindow" || name === "shareControls") request = undefined;
+  if (fork || name === "oneWindow" || name === "shareControls")
+    request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
   // These shape a session, so the next request starts a new one.
   if (
+    fork ||
     [
       "language",
       "preferences",
@@ -879,7 +883,8 @@ function settings() {
     credentials: {}, // tomputer: no keys
     customBaseUrl: config.customBaseUrl || "",
     // Who turns speech into text: this computer or the AI itself.
-    hears: tomputer.voice ? (hearsDirectly() ? "ai" : "here") : "off", // tomputer
+    hears: config.voice === false ? "off" : hearsDirectly() ? "ai" : "here", // tomputer
+    ...tomputer.options(config), // tomputer: no resource or credentials
     language: languageCode(config.language),
     languages: languageCatalog(),
     preferences: config.preferences || "",
@@ -918,6 +923,7 @@ function settings() {
 function hearsDirectly() {
   const id = provider();
   return (
+    id === "foundry" || // tomputer: neither voice mode needs Whisper
     isLive(id) ||
     (id === "openrouter" && !!config.routerAudio) ||
     (id === "chatgpt" && !config.localVoice)
@@ -940,17 +946,25 @@ const ours = (event) => setup?.owns(event) || fromBar(event);
 function handle(name, fn) {
   setupHandler(name, (event, ...args) => {
     if (!ours(event)) throw Error("Unknown window.");
-    tomputer.check(name, ...args); // tomputer: reject upstream providers and speech
+    // tomputer: only the bar's Access row can open Windows microphone settings.
+    if (
+      name === "permissions" &&
+      args[0] === "mic" &&
+      (!fromBar(event) || !config.voice)
+    )
+      throw Error("Turn on Voice first.");
+    tomputer.check(name, ...args); // tomputer: reject upstream providers and local speech
     return fn(...args);
   });
 }
 setupHandler("set", (event, name, value) => {
   if (
     !ours(event) ||
+    (!fromBar(event) && Object.hasOwn(tomputer.options(config), name)) || // tomputer: bar only
     (name === "oneWindow" && (!fromBar(event) || (value && !windowSupported)))
   )
     throw Error("That setting couldn’t be changed.");
-  tomputer.check("set", name, value); // tomputer: no voice or auto-listen
+  tomputer.check("set", name, value); // tomputer: no legacy voice or auto-listen
   return change(name, value);
 });
 handle("account", (login) => account(login === true));
@@ -1908,7 +1922,9 @@ function stop(message = "") {
   } else if (message) problem(message);
 }
 function listeningTip() {
-  return liveModels[provider()] || provider() === "minicpm"
+  return liveModels[provider()] ||
+    provider() === "minicpm" ||
+    provider() === "foundry" // tomputer
     ? tr("Opensky · Sharing screen and microphone")
     : tr("Opensky · Listening");
 }
@@ -1967,6 +1983,7 @@ function finish(message, kind = "done") {
       live = null;
     }, 90000);
   }
+  return kind === "reply" || kind === "done"; // tomputer: only these may be read aloud
 }
 // Only monitor physical input while a model is deciding what to do.
 const cursor = () =>
@@ -2322,6 +2339,7 @@ function doing({ action, text }) {
 // Connections report these steps in English. Anything else is a reply that
 // is still being written.
 const steps = {
+  "Transcribing…": "Working", // tomputer: MAI-Transcribe
   "Transcribing locally…": "Working",
   "Looking…": "Looking at your screen",
   "Thinking…": "Thinking",
@@ -3062,7 +3080,7 @@ let chosen = "";
 function configured() {
   return tomputer.configured(config, providerEnv); // tomputer: never infer from API keys
 }
-function connect() {
+function connect(listening = false) {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   if (!configured())
     throw Error(
@@ -3071,6 +3089,11 @@ function connect() {
       ),
     );
   clearTimeout(idleTimer);
+  // tomputer: never reuse a typed client for voice or an open mic for typing.
+  if (live && provider() === "foundry" && live.voiceSession !== listening) {
+    live.close();
+    live = null;
+  }
   if (live) return live;
   const mode = provider();
   const key = apiKey();
@@ -3092,7 +3115,7 @@ function connect() {
     vercel: Vercel,
     deepseek: DeepSeek,
     custom: CustomGateway,
-    foundry: tomputer.Foundry, // tomputer
+    foundry: tomputer.client(config, listening), // tomputer
   }[mode];
   let settled;
   // Only when a request is on its way. While somebody is still talking, the
@@ -3138,11 +3161,17 @@ function connect() {
         beforeNextStep = showStop();
     }, 600);
   }
+  const language = listening && mode === "foundry" ? "cs" : config.language; // tomputer
   return (live = new Client(key, {
     prepare,
     tr: trace,
     provider: mode,
     model: tomputer.models(config)[mode], // tomputer: only catalog deployments
+    ...tomputer.options(config), // tomputer: selected voices
+    voiceSession: mode === "foundry" && listening,
+    play: (pcm) => {
+      if (voice && !reviewing()) ui("speech", pcm);
+    },
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     ...(mode === "here" ? { server: () => onDevice.start() } : {}),
     speed: config.speed,
@@ -3152,9 +3181,9 @@ function connect() {
     },
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
-    language: languageCode(config.language),
+    language: languageCode(language),
     preferences: [
-      languageInstructions(config.language),
+      languageInstructions(language),
       config.preferences,
       windowOnly.active &&
         "Only the selected window is shared. Use single native buttons at their centers, plain text or navigation keys. Use Page Up and Page Down to scroll. No global shortcuts, pointer gestures, app launches, clipboard or recording.",
@@ -3164,10 +3193,11 @@ function connect() {
     cancel,
     working: () => busy,
     shortcuts,
-    // Only current, final local transcripts reach this hook. Consume Stop
+    // Only current, final transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
     workflow: (text) => {
-      if (spokenStop(text)) {
+      if (spokenStop(text) || tomputer.spokenStop(text)) {
+        // tomputer: Czech
         stop();
         return tr("Stopped");
       }
@@ -3351,6 +3381,9 @@ ipcMain.on("resize", (event, width, height) => {
 });
 ipcMain.on("stop", (event, reason) => {
   if (setup?.trial) return setup.failedTrial();
+  if (fromBar(event) && reason === "speaker")
+    // tomputer
+    return stop("Voice stopped. Check your speakers or type instead.");
   if (event.sender === bar?.webContents && reason === "microphone")
     return stop("Voice stopped. Check your microphone and try again.");
   stop();
@@ -3362,8 +3395,16 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) hideBar();
 });
-ipcMain.on("audio", (_, bytes) => {
-  if (!tomputer.voice) return; // tomputer: no speech input
+ipcMain.on("audio", (event, bytes) => {
+  // tomputer: only the active bar, whole PCM blocks, never during review.
+  if (
+    provider() === "foundry" &&
+    (!fromBar(event) ||
+      !live?.voiceSession ||
+      !tomputer.acceptsAudio(bytes) ||
+      reviewing())
+  )
+    return;
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
   // While a question is open, nothing said reaches the AI.
@@ -3371,7 +3412,20 @@ ipcMain.on("audio", (_, bytes) => {
   else live?.audio(bytes);
 });
 ipcMain.handle("voice", async (event, automatic = false, trialId) => {
-  if (!tomputer.voice) return; // tomputer: includes setup trials
+  // tomputer: a manual start only, never the legacy microphone trial.
+  if (
+    provider() === "foundry" &&
+    (!fromBar(event) ||
+      !config.voice ||
+      automatic !== false ||
+      trialId !== undefined ||
+      setup?.trial ||
+      busy ||
+      voice ||
+      live?.voiceSession ||
+      reviewing())
+  )
+    return;
   if (event.sender !== bar?.webContents) return;
   // A delayed trial request must never open a regular voice session.
   if (trialId !== undefined && (!setup?.trial || trialId !== setup.trialId))
@@ -3423,7 +3477,7 @@ async function startListening(requested, automatic) {
   request = undefined;
   driver.beginInput?.();
   guard.access.warm?.();
-  const client = connect();
+  const client = connect(true); // tomputer: start a fresh, explicitly selected voice session
   if (requested !== epoch) return;
   if (!client.speech?.recognize) numbers.clear();
   if (client.voiceReady) {
@@ -3476,7 +3530,11 @@ async function startListening(requested, automatic) {
   ui("busy", false);
   presence?.setToolTip(listeningTip());
   watchEscape();
-  return { capture: !compositor, rate: client.rate || 24000 };
+  // tomputer: share only when a turn actually asks for a screen.
+  return {
+    capture: !compositor && provider() !== "foundry",
+    rate: client.rate || 24000,
+  };
 }
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
 ipcMain.on("warm", () => {
@@ -3894,6 +3952,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
   );
 });
 async function run(input, command) {
+  if (live?.voiceSession) stop(); // tomputer: typing ends microphone access, even during sign-in
   if (desktopCommand(input))
     return end("note", tr("Type computer commands in the bar."));
   if (windowOnly.active && !windowOnly.pin) {
@@ -4105,7 +4164,12 @@ else
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
-    tomputer.restrictMedia(session.defaultSession); // tomputer: deny microphone and camera
+    // tomputer: only this bar, and only between manual start and Stop.
+    tomputer.restrictMedia(session.defaultSession, () =>
+      voice && live?.voiceSession && !bar.isDestroyed()
+        ? bar.webContents
+        : null,
+    );
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
       if (waylandOnly || req.frame !== bar.webContents.mainFrame)
         return callback(null);

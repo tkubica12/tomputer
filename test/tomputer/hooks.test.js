@@ -27,6 +27,7 @@ test("windows load the fork's scripts right after the upstream ones", () => {
   after(setup, "setup.js", "tomputer/setup.js");
   const bar = scripts("bar.html");
   after(bar, "ai.js", "tomputer/catalog.js");
+  after(bar, "bar.js", "tomputer/playback.js");
   after(bar, "settings.js", "tomputer/settings.js");
 });
 
@@ -35,7 +36,16 @@ test("upstream names the renderer overlays rely on still exist", () => {
   assert.match(ai, /^const services = \[/m);
   assert.match(ai, /^const known = \[/m);
   const ui = read("ui.js");
-  for (const name of ["h", "choices", "safe", "reason", "opens", "tip"])
+  for (const name of [
+    "h",
+    "choices",
+    "safe",
+    "reason",
+    "opens",
+    "tip",
+    "segments",
+    "row",
+  ])
     assert.match(ui, new RegExp(`^(?:const|function) ${name}\\b`, "m"), name);
   const setup = read("setup.js");
   assert.match(setup, /^const screens = \{\n {2}welcome\(\) \{/m);
@@ -49,6 +59,9 @@ test("upstream names the renderer overlays rely on still exist", () => {
   assert.match(setup, /^let prefs,\n {2}step = "welcome"/m);
   assert.match(setup, /^ {2}token = 0,$/m);
   const settings = read("settings.js");
+  assert.match(settings, /^const set = async/m);
+  assert.match(settings, /^const attempt = /m);
+  assert.match(settings, /^ {2}voice\(\) \{/m);
   assert.match(settings, /^function aiStatus\(\) \{/m);
   assert.match(settings, /^const pages = \{/m);
   assert.match(settings, /^const titles = \{/m);
@@ -63,14 +76,22 @@ test("upstream names the renderer overlays rely on still exist", () => {
 test("the main process and preload keep their marked hooks", () => {
   const main = read("main.js");
   assert.match(main, /^const tomputer = require\("\.\/tomputer\/main"\);$/m);
-  assert.match(main, /^ {4}foundry: tomputer\.Foundry, \/\/ tomputer$/m);
+  assert.match(main, /foundry: tomputer\.client\(config, listening\)/);
   assert.match(
     main,
     /^tomputer\.install\(\{ handle, config: \(\) => config \}\);$/m,
   );
   assert.match(main, /tomputer\.check\(name, \.\.\.args\)/);
   assert.match(main, /tomputer\.select\(choice, next, config\)/);
-  assert.match(main, /tomputer\.restrictMedia\(session\.defaultSession\)/);
+  assert.match(main, /tomputer\.restrictMedia\(session\.defaultSession, /);
+  assert.match(main, /tomputer\.option\(config, name, value\)/);
+  assert.match(main, /tomputer\.options\(config\)/);
+  assert.match(main, /tomputer\.acceptsAudio\(bytes\)/);
+  assert.match(main, /tomputer\.spokenStop\(text\)/);
+  assert.match(
+    main,
+    /if \(provider\(\) === "foundry"\)\s+return false; \/\/ tomputer: never use cloud speech for approvals/,
+  );
   assert.match(main, /tomputer\.deployments\(config\)/);
   assert.match(main, /config = tomputer\.preferences\(config\)/);
   assert.match(main, /if \(tomputer\.localModels\) packagedWhisper\(\)/);
@@ -80,4 +101,22 @@ test("the main process and preload keep their marked hooks", () => {
   assert.match(read("setup-preload.js"), /"foundry", \/\/ tomputer/);
   // Setup opens on the step the Foundry screen replaces.
   assert.match(read("setup-window.js"), /^ {2}"ai",$/m);
+});
+
+test("voice adapters keep final transcription, desktop binding and playback hooks", () => {
+  const bar = read("bar.js");
+  assert.match(bar, /if \(!playback\?\.muted\) sky\.send\("audio", data\)/);
+  assert.match(bar, /playback\?\.stop\(\)/);
+  assert.match(bar, /^function reset\(\) \{/m);
+  assert.match(bar, /new AudioContext\(\{ sampleRate: rate \}\)/);
+  const chat = read("chat-completions.js");
+  assert.match(chat, /this\.finalTranscript\(audio, turn\.signal\)/);
+  assert.match(chat, /this\.readAloud\?\.\(answer, turn\.signal\)/);
+  assert.match(chat, /this\.workflow\?\.\(text\)/);
+  const live = read("realtime.js");
+  assert.match(live, /if \(this\.constructor\.deferred\) return/);
+  assert.match(live, /^ {2}listen\(model\) \{/m);
+  assert.match(live, /this\.refused\?\.\(res\.statusCode\)/);
+  assert.match(live, /this\.bind \? this\.invoke\(steps\)/);
+  assert.match(live, /this\.generation\+\+/);
 });

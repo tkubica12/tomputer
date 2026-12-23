@@ -43,7 +43,7 @@ const heights = {
 };
 const path = () => [
   "welcome",
-  ...(prefs.hears === "off" ? [] : ["mic"]), // tomputer: typing only
+  ...(prefs.provider === "foundry" || prefs.hears === "off" ? [] : ["mic"]), // tomputer: no local trial
   "ai",
   ...(prefs.platform === "win32" ? [] : ["access"]),
   "shortcut",
@@ -130,7 +130,10 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let start;
 function go(next, problem = "") {
   // tomputer: old shortcuts and resumed steps must not open other providers.
-  if (prefs.hears === "off" && (next === "mic" || Object.hasOwn(place, next)))
+  if (
+    (prefs.provider === "foundry" || prefs.hears === "off") &&
+    (next === "mic" || Object.hasOwn(place, next))
+  )
     next = "ai";
   token++;
   trouble = problem;

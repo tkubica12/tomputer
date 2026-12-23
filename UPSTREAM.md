@@ -29,7 +29,9 @@ New files that upstream doesn't have. They never conflict.
 | Path | What |
 | --- | --- |
 | `app/tomputer/entra.js` | Entra ID tokens through the Azure CLI, in the main process |
-| `app/tomputer/foundry.js` | Foundry addresses, `signedFetch`, the `Foundry` chat client, deployment check, `capabilities` for later phases |
+| `app/tomputer/foundry.js` | Foundry addresses, capability-bound `signedFetch`, bounded POST responses, the `Foundry` chat client and deployment check |
+| `app/tomputer/speech.js`, `app/tomputer/realtime.js` | Czech MAI final transcription and reply synthesis; GA Realtime via the authenticated Foundry socket |
+| `app/tomputer/playback.js` | Play completed PCM in the active bar only, silence mic forwarding during review and playback |
 | `app/tomputer/connect.js` | Setup's sign-in and deployment checks, tenant discovery, no persistence |
 | `app/tomputer/catalog.js` | The Microsoft Foundry service and its models, shared by windows and main |
 | `app/tomputer/register.js` | Registers Foundry in upstream's tables; stops upstream updates |
@@ -37,9 +39,9 @@ New files that upstream doesn't have. They never conflict.
 | `app/tomputer/setup.js` | Overlay: setup's "Choose your AI" step becomes "Connect Microsoft Foundry" |
 | `app/tomputer/settings.js` | Overlay: Settings shows only Microsoft Foundry |
 | `scripts/tomputer/builder.js`, `scripts/tomputer/dist.js`, `scripts/tomputer/verify.js` | Windows x64 ZIP, development directory and controls-only helper verification |
-| `scripts/tomputer/check-foundry.js` | Live check against Foundry with real Entra sign-in |
+| `scripts/tomputer/check-foundry.js`, `scripts/tomputer/check-voice.js` | Live synthetic vision, tool and Czech audio checks with Entra sign-in |
 | `scripts/tomputer/smoke.js` | Smoke test of the fork's screens in the real windows, with a simulated Foundry resource and sign-in |
-| `test/tomputer/foundry.test.js` | Tests for the fork's code |
+| `test/tomputer/foundry.test.js`, `test/tomputer/voice.test.js` | Tests for the fork's code, including voice policy, cancellation, media permissions and response binding |
 | `test/tomputer/hooks.test.js` | Contract test: fails when upstream renames something the hooks rely on |
 | `test/tomputer/package.test.js` | Windows target, stale or extra helpers and prohibited local model directories |
 | `test/tomputer/upstream.js` | Test-only original provider selection for upstream fake clients, never packaged |
@@ -53,7 +55,10 @@ Look for `tomputer` markers and compare against the recorded base with `git diff
 | File | Change | Why | On conflict |
 | --- | --- | --- | --- |
 | `LICENSE` | Added `Copyright (c) 2026 Tomáš Kubica (tomputer modifications)` under Saad Kamal's line | MIT requires keeping upstream's notice; ours is added | Keep upstream's text and both copyright lines |
-| `app/main.js` | Main module, Foundry client map entry and IPC registration. Delegate environment, provider, configured state, models, deployments, startup preferences, media permission checks and connection selection. Check IPC after sender validation. Gate trial audio, voice, local servers and key metadata. | Keys, stale preferences and legacy IPC must never activate other AI or audio. Confirm resource and model together. | Retain policy at each entry point, including new upstream handlers. Keep frame, Stop, review and capture checks. Exercise with fork smoke. |
+| `app/main.js` | Main module, Foundry client map entry and IPC registration. Delegate environment, provider, configured state, models, deployments, preferences, media policy and connection selection. Scope manual voice to the bar, Czech Stop to final transcripts and spoken output to accepted replies. Gate legacy speech, local servers and key metadata. | Keys, stale preferences and legacy IPC must never activate other AI or audio. Confirm resource and model together. | Retain policy at each entry point. Keep frame, Stop, review, mic and capture checks, no cloud approval. Exercise with fork smoke. |
+| `app/chat-completions.js` | Optional final-only transcript and accepted reply hooks | Reuse the same guarded action loop without sending partial clips | Keep cancellation checks after awaits and before speaking |
+| `app/realtime.js` | Defer socket creation, share event listeners and handle Foundry refusals | Authenticate in main before opening WSS, without rewriting the tool loop | Preserve generations, complete response validation, cancellation and screen binding |
+| `app/bar.js` | Stop playback on reset and suppress mic blocks during playback and review | Do not hear a reply as a new instruction | Keep the 5-second watchdog running |
 | `app/setup.js` | Skip mic, redirect dormant steps, omit voice indicators, start after renderer overlays load | No voice onboarding or legacy services, even on resume | Check navigation in both directions and first paint |
 | `app/settings.js` | Filter the model list by `prefs.deployments` | Only show models that passed the last saved check | Preserve the filter and enforce it independently in main |
 | `bin/opensky-cli.js` | Return an unsupported message instead of launching `app/headless/cli.js` | Upstream CLI has separate provider selection | Keep entry point closed; retain upstream source and fixtures |
@@ -62,9 +67,9 @@ Look for `tomputer` markers and compare against the recorded base with `git diff
 | `test/connection-save.test.js`, `test/keyboard-approval.test.js`, `test/setup-voice.test.js`, `test/typed-command.test.js`, `test/windows-handover.test.js` | Inject `test/tomputer/upstream.js` through the existing mock maps | Preserve upstream behavior tests for fake clients and simulated voice without enabling them in the app | No assertion changes or production bypasses. Run these and the real fork policy tests. |
 | `app/setup-preload.js` | `"foundry"` added to the `invoke` allowlist | Setup's Foundry screen talks to the main process through one narrow channel | Take upstream, re-add the line |
 | `app/setup.html` | `<script src="tomputer/catalog.js">` after `ai.js`; `<script src="tomputer/setup.js">` after `setup.js` | Load the overlays after the upstream scripts they extend | Take upstream, re-add both lines in the same order |
-| `app/bar.html` | `<script src="tomputer/catalog.js">` after `ai.js`; `<script src="tomputer/settings.js">` after `settings.js` | Same | Same |
+| `app/bar.html` | `tomputer/catalog.js` after `ai.js`, `tomputer/playback.js` after `bar.js`, `tomputer/settings.js` after `settings.js` | Extend the renderer without privileged access | Keep order, preload and CSP |
 | `AGENTS.md` | Replaced with the fork's instructions | Upstream's are for Opensky contributors, with a time-limited announcement step | Keep ours. Read upstream's diff and carry over any new engineering, design, security or consent rule |
-| `README.md`, `PRODUCT.md` | Windows quick start and product overrides at the top | Distinguish active Tomputer features from upstream instructions | Keep the fork introductions above upstream content |
+| `README.md`, `PRODUCT.md`, `SECURITY.md` | Windows quick start, product and data-flow overrides at the top | Distinguish active Tomputer features from upstream instructions | Keep the fork introductions above upstream content |
 | `.github/copilot-instructions.md` | Replaced with a short pointer to our AGENTS.md | Same | Keep ours, same review |
 | `.github/CODEOWNERS` | `* @tkubica12` | The fork's owner reviews | Keep ours |
 | `.github/workflows/ci.yml` | Windows only, fork smoke and packaging through npm, local-server integration step upstream-only | No speech or llama executables in the Windows ZIP | Keep other checks and hosted-input guards |
@@ -78,20 +83,20 @@ Look for `tomputer` markers and compare against the recorded base with `git diff
 These are done from fork files, so upstream can change the code underneath. `hooks.test.js` and `foundry.test.js` guard them.
 
 - **Providers.** `register.js` adds `defaults.foundry` to `app/providers.js` and the Microsoft Foundry service to `app/ai.js`'s `services`. Windows get it from `catalog.js`.
-- **Setup and Settings.** Overlays adapt `screens.welcome` and `screens.ai`, `aiStatus`, `pages.main`, `pages.voice`, `pages.ai`, `pages.switch` and the Language back link. They use upstream's builders and names: see `hooks.test.js`.
+- **Setup and Settings.** Overlays adapt `screens.welcome` and `screens.ai`, `aiStatus`, `pages.voice`, `pages.ai` and `pages.switch`. They use upstream's builders and names: see `hooks.test.js`.
 - **Updates.** `guardUpdates` patches `Updates.prototype` from `app/updates.js`: no update checks against upstream releases, the update page opens tomputer's releases, downloads are refused. `app/updates.js` and its tests still name saadkamal/opensky.
 - **Settings folder.** `main.js` sets Electron's `userData` to `%APPDATA%\Tomputer`, so tomputer and an installed Opensky don't share preferences or the single-instance lock.
 - **Packaging.** `scripts/tomputer/builder.js` derives the electron-builder config from `package.json` `build`, excluding macOS, Linux, NSIS and local servers. App ID `cz.tkubica.tomputer` (`.dev` for `pack`), product Tomputer, executable `Opensky.exe`. The launcher forces `--publish never`.
 
 ### Left as upstream, on purpose
 
-- Upstream's provider implementations, macOS and Linux code, `design/`, `SECURITY.md`, `DESIGN.md`, `ANNOUNCEMENT.md`, translations and upstream test assertions.
+- Upstream's inactive provider implementations, macOS and Linux code, `design/`, `DESIGN.md`, `ANNOUNCEMENT.md`, translations and upstream test assertions.
 - Window text still says "Opensky".
 - Dependencies and `package-lock.json`: no fork dependencies.
 
 ### Open items
 
-- **Smoke coverage.** The original `npm run smoke:upstream` expects “Your computer, by voice” on first launch. It cannot reach its subsequent UI approval scenarios here. `npm run smoke` tests the fork's actual setup, Settings and policy. Keep the upstream approval and Stop unit tests.
+- **Smoke coverage.** The original `npm run smoke:upstream` expects “Your computer, by voice”, a local microphone trial and legacy providers that are intentionally unavailable. `npm run smoke` tests the fork's actual setup, voice settings, simulated audio, playback, review mute and spoken Stop. Keep the upstream approval and Stop unit tests.
 - **Packaging.** `npm run dist` writes `dist/Tomputer-<version>-win-x64.zip`. No installer: the original NSIS build failed on the development PC with `unterminated string parsing line at <command line>:42`. The upstream Windows release workflow expects signed Opensky Setup and local voice; it is not a Tomputer publishing path.
 - `.github/dependabot.yml` (monthly npm and Actions updates) can open pull requests that later conflict with upstream's own updates. Consider turning it off and taking dependency updates only from upstream.
 - `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` still describe upstream Opensky's releases.
@@ -104,6 +109,7 @@ Newest first. One line per upstream change that mattered, with the upstream comm
 
 | Date | Upstream | Decision | Notes |
 | --- | --- | --- | --- |
+| 2026-12-23 | Voice activity detector, bar audio worklet and GA `Live` at `74d5ffc` | Adapted | Manual Foundry MAI and GPT Realtime only. No local recognition, automatic listening, spoken approval or alternative providers. |
 | 2026-12-23 | Everything up to `74d5ffc` (0.9.11) | Adopted | Fork base. |
 | 2026-12-23 | ChatGPT sign-in, API-key providers, own server, local llama.cpp, Whisper and the standalone CLI | Skipped | Foundry with Entra ID only, enforced in main as well as the UI. Typing only; no local model bundles. |
 | 2026-12-23 | macOS and Linux builds, Windows ARM job | Skipped | Windows x64 only. |
@@ -136,8 +142,9 @@ For a person or an agent. Do it on a branch, run every check and leave the resul
    npm run check
    npm run smoke
    node scripts/tomputer/check-foundry.js https://<resource>.openai.azure.com
+   node scripts/tomputer/check-voice.js https://<resource>.openai.azure.com
    ```
-   Run from a normal path such as `D:\…`, not a `\\?\D:\…` one. Smoke uses an isolated profile and no model calls. With permission, the live check uses `az login --use-device-code` and sends only synthetic text and a picture. For packaging changes, also run `npm run audit:deps`, `npm run pack -- --publish never` and `npm run dist` without signing credentials. Confirm the ZIP contains `Opensky.exe`, `resources/app.asar`, `resources/LICENSE` and `resources/controls/opensky-controls.exe`, not `resources/whisper` or `resources/llama`.
+   Run from a normal path such as `D:\…`, not a `\\?\D:\…` one. Smoke uses an isolated profile and no model calls. With permission, live checks use `az login --use-device-code` and only synthetic text, pictures and audio. Set `TOMPUTER_FOUNDRY_TENANT_ID` for the target subscription first. For packaging changes, also run `npm run audit:deps`, `npm run pack -- --publish never` and `npm run dist` without signing credentials. Confirm the ZIP contains `Opensky.exe`, `resources/app.asar`, `resources/LICENSE` and `resources/controls/opensky-controls.exe`, not `resources/whisper` or `resources/llama`.
 7. **Update this file.** Set the last merged commit, add rows to "adopted or skipped", and update the divergence tables if a hook moved.
 8. **Commit and push the branch**, then open a pull request to `main` only if the person asked for one. Summarize what upstream changed, what was adopted or skipped and why, every conflict and how it was resolved, and the check results.
 

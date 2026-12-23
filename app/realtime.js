@@ -64,6 +64,7 @@ class Live {
     Object.assign(this, callbacks);
     this.generation = 0;
     this.queue = [];
+    if (this.constructor.deferred) return; // tomputer: await Entra before opening a socket
     const model = this.model || process.env.OPENSKY_MODEL || "gpt-realtime-2.1";
     this.ws = new Socket(
       "wss://api.openai.com/v1/realtime?model=" + encodeURIComponent(model),
@@ -73,6 +74,10 @@ class Live {
         handshakeTimeout: 10000,
       },
     );
+    this.listen(model);
+  }
+  // tomputer: share GA events and screen-bound calls with Foundry Realtime.
+  listen(model) {
     this.ws.on("open", () => {
       if (this.closed) return;
       this.send("session.update", {
@@ -121,7 +126,9 @@ class Live {
     });
     this.ws.on("unexpected-response", (_, res) => {
       res.resume();
-      this.fail(this.say(refused(res.statusCode)));
+      this.fail(
+        this.say(this.refused?.(res.statusCode) ?? refused(res.statusCode)),
+      ); // tomputer
     });
     this.ws.on("error", (e) => this.fail(this.say(connectionFailure(e))));
     this.ws.on("close", () => this.fail("Disconnected. Try again."));
@@ -141,7 +148,7 @@ class Live {
     this.queue = [];
     this.invoke = null;
     this.stopPreview();
-    this.ws.close();
+    this.ws?.close(); // tomputer: Stop also works while signing in
   }
   send(type, data = {}) {
     if (this.closed) return;

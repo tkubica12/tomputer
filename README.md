@@ -1,10 +1,12 @@
 # Tomputer for Windows x64
 
-This personal fork uses **Microsoft Foundry with Microsoft Entra ID** for typed chat and screen understanding. No API keys, microphone or local model servers. The application can see your screen and send real input when you ask it to. Keep the default approval prompts on.
+This personal fork uses **Microsoft Foundry with Microsoft Entra ID** for chat, screen understanding and optional Czech voice. No API keys or local model servers. The application can see your screen and send real input when you ask it to. Keep the default approval prompts on.
 
 1. Install the Azure CLI. In PowerShell, run `az login --use-device-code` and select the subscription with your Foundry resource (`tokubica` for this experiment).
 2. Extract the **entire** `Tomputer-0.9.11-win-x64.zip` and run `Opensky.exe` inside it. This is an unsigned experimental build, not a signed installer. Do not bypass Windows or organizational restrictions.
 3. Choose **Connect Microsoft Foundry**, enter the resource URL (`https://<resource>.openai.azure.com`) and click **Connect**. Only a synthetic image and question are used for this check. Choose Sol, Astra or Luna and press **Continue**. Later, use **Settings → Your AI → Switch** to repeat the check.
+4. **Settings → Voice** starts at **Off**. Choose **Czech with MAI** for MAI-Transcribe → the model in **Your AI** → Harper or Grant (MAI-Voice 2.1 Flash or 2.1). Or choose **GPT Realtime 2.1** for a native spoken conversation with Marin or Cedar. The latter needs a `gpt-realtime-2.1` deployment. Speech requires **Cognitive Services User** access, not just chat access.
+5. Close Settings and press the **microphone** in the bar to start sharing audio and screen images with Foundry. Try “Řekni celou českou větou kolik je pět plus dva.” Wait for playback to end before speaking again. Use **Stop** or **Esc** to end the session. Voice cannot approve actions. To use **One window only**, type instead.
 
 To run from a reviewed checkout with Node.js 24 and npm, use a normal Windows path, not a `\\?\` path:
 

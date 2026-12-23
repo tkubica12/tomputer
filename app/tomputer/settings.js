@@ -2,15 +2,93 @@
 // The upstream ways stay in settings.js, unused.
 // test/tomputer/hooks.test.js checks that the names used here still exist.
 {
-  const main = pages.main;
-  pages.main = () =>
-    main().map((row) =>
-      row?.dataset?.page === "voice"
-        ? section("language", tr("Language"), languageName(prefs.language))
-        : row,
-    );
-  titles.language = ["Language", "main"];
-  pages.voice = () => [tip(tr("Voice is off. Type your request."))];
+  const typing = () =>
+    section("language", tr("Typing language"), languageName(prefs.language));
+  const pick = (name) => attempt((value) => set(name, value));
+  pages.voice = () => {
+    if (!prefs.configured)
+      return [
+        section(
+          "ai",
+          tr("Connect Microsoft Foundry"),
+          tr("Set up voice and chat"),
+        ),
+        typing(),
+      ];
+    const mai = prefs.foundryVoice === "mai";
+    const [speaker, style] = prefs.maiVoice.split(":");
+    return [
+      choices(
+        tr("Voice mode"),
+        [
+          { value: "off", title: tr("Off"), detail: tr("Type your requests") },
+          {
+            value: "mai",
+            title: tr("Czech with MAI"),
+            detail: tr("Transcribes each phrase for {model}", {
+              model: modelName(prefs.model),
+            }),
+          },
+          {
+            value: "realtime",
+            title: "GPT Realtime 2.1",
+            detail: tr("Streams live audio and replies in Czech"),
+          },
+        ],
+        prefs.foundryVoice,
+        pick("foundryVoice"),
+      ),
+      tip(
+        tr(
+          "Press the mic to share audio and screen images with Microsoft Foundry. Press Stop or Esc to end sharing.",
+        ),
+      ),
+      prefs.oneWindow && tip(tr("Turn off One window only to use voice.")),
+      mai &&
+        row(
+          tr("Czech voice"),
+          "",
+          segments(
+            tr("Czech voice"),
+            [
+              ["cs-CZ-Harper", "Harper"],
+              ["cs-CZ-Grant", "Grant"],
+            ],
+            speaker,
+            attempt((name) => set("maiVoice", `${name}:${style}`)),
+          ),
+        ),
+      mai &&
+        row(
+          "MAI-Voice",
+          "",
+          segments(
+            "MAI-Voice",
+            [
+              ["MAI-Voice-2.1-Flash", "2.1 Flash"],
+              ["MAI-Voice-2.1", "2.1"],
+            ],
+            style,
+            attempt((id) => set("maiVoice", `${speaker}:${id}`)),
+          ),
+        ),
+      prefs.foundryVoice === "realtime" &&
+        row(
+          tr("Voice"),
+          "",
+          segments(
+            tr("Voice"),
+            [
+              ["marin", "Marin"],
+              ["cedar", "Cedar"],
+            ],
+            prefs.realtimeVoice,
+            pick("realtimeVoice"),
+          ),
+        ),
+      typing(),
+    ];
+  };
   aiStatus = () =>
     prefs.configured
       ? tr("Signed in with Microsoft Entra ID")

@@ -19,7 +19,7 @@ module.exports = {
     name: "tomputer",
     productName: name,
     description:
-      "Control your Windows desktop by typing, with Microsoft Foundry",
+      "Control your Windows desktop by text or voice with Microsoft Foundry",
     homepage: "https://github.com/tkubica12/tomputer",
     repository: {
       type: "git",

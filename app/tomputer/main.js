@@ -11,6 +11,9 @@ const {
   tokens,
 } = require("./foundry");
 const foundry = require("./connect");
+const { voiceOptions } = require("./catalog");
+const { CzechVoice, rate } = require("./speech");
+const FoundryRealtime = require("./realtime");
 const { slots, defaults, takeProviderEnvironment } = require("../providers");
 
 // A copy of upstream Opensky can be installed too. Keep tomputer's
@@ -83,17 +86,82 @@ function environment(env) {
   };
 }
 
-// Screen sharing has its own frame- and request-bound handler in main.js.
-function restrictMedia(session) {
-  const allowed = (_contents, permission) => permission === "display-capture";
-  session.setPermissionCheckHandler(allowed);
-  session.setPermissionRequestHandler((contents, permission, respond) =>
-    respond(allowed(contents, permission)),
+// Display capture has its own frame- and request-bound handler in main.js.
+// A saved mode is not permission: the bar must have started a voice session.
+function restrictMedia(session, microphone = () => null) {
+  const allowed = (contents, permission, details) =>
+    permission === "display-capture" ||
+    (permission === "media" &&
+      !!contents &&
+      contents === microphone() &&
+      details?.isMainFrame === true);
+  session.setPermissionCheckHandler(
+    (contents, permission, _origin, details) =>
+      allowed(contents, permission, details) &&
+      (permission !== "media" || details.mediaType === "audio"),
+  );
+  session.setPermissionRequestHandler(
+    (contents, permission, respond, details) =>
+      respond(
+        allowed(contents, permission, details) &&
+          (permission !== "media" ||
+            (details.mediaTypes?.length === 1 &&
+              details.mediaTypes[0] === "audio")),
+      ),
+  );
+}
+
+function options(config) {
+  const result = {};
+  for (const [name, choices] of Object.entries(voiceOptions))
+    result[name] = choices.includes(config[name]) ? config[name] : choices[0];
+  return result;
+}
+
+function option(config, name, value) {
+  if (name === "voice" && value === false)
+    return { ...config, voice: false, foundryVoice: "off" };
+  if (typeof name !== "string" || !Object.hasOwn(voiceOptions, name)) return;
+  if (!configured(config) || !config.foundry?.endpoint)
+    throw Error("Connect Microsoft Foundry first.");
+  if (!voiceOptions[name].includes(value))
+    throw Error("Choose a supported Foundry voice.");
+  const next = { ...config, [name]: value };
+  if (name === "foundryVoice") {
+    next.voice = value !== "off";
+    if (next.voice && value !== config.foundryVoice) {
+      next.shareControls = false;
+      if (next.reviewMode === "never") next.reviewMode = "matters";
+    }
+  }
+  return next;
+}
+
+function client(config, listening) {
+  if (!listening) return Foundry;
+  if (config.voice && config.foundryVoice === "mai") return CzechVoice;
+  if (config.voice && config.foundryVoice === "realtime")
+    return FoundryRealtime;
+  throw Error("Choose a mode in Settings → Voice.");
+}
+
+function acceptsAudio(bytes) {
+  return bytes instanceof ArrayBuffer && bytes.byteLength === rate / 25;
+}
+
+function spokenStop(text) {
+  return /^(?:zastav|zastavit|přestaň poslouchat|konec poslechu)[.!?]*$/iu.test(
+    text.normalize("NFC").trim(),
   );
 }
 
 function preferences(saved, env = process.env) {
-  const next = { ...saved, voice: false, autoListen: false, localVoice: false };
+  const next = {
+    ...saved,
+    ...options(saved),
+    autoListen: false,
+    localVoice: false,
+  };
   for (const slot of Object.values(slots)) delete next[slot];
   delete next.customBaseUrl;
   delete next.routerAudio;
@@ -104,6 +172,8 @@ function preferences(saved, env = process.env) {
     next.shareControls = false;
     if (next.reviewMode === "never") next.reviewMode = "matters";
   } else next.models = { foundry: next.models.foundry };
+  if (!next.provider || !next.foundry?.endpoint) next.foundryVoice = "off";
+  next.voice = next.foundryVoice !== "off";
   if (
     ["mic", "voice", "chatgpt", "local", "key", "server"].includes(
       next.setupStep,
@@ -114,14 +184,16 @@ function preferences(saved, env = process.env) {
 }
 
 function check(name, action, value) {
+  if (name === "set" && typeof action !== "string")
+    throw Error("That setting couldn’t be changed.");
   if (
     (name === "setup" && ["listen", "checkWhisper"].includes(action)) ||
-    (name === "permissions" && ["mic", "askMic"].includes(action)) ||
+    (name === "permissions" && action === "askMic") ||
     (name === "set" &&
       ["voice", "localVoice", "autoListen"].includes(action) &&
       value !== false)
   )
-    throw Error("Voice is off. Type your request.");
+    throw Error("Choose a mode in Settings → Voice.");
   if (
     [
       "account",
@@ -160,6 +232,8 @@ function select(choice, next, config) {
     config.foundry?.endpoint !== endpoint ||
     config.foundry?.tenantId !== tenantId
   ) {
+    next.foundryVoice = "off";
+    next.voice = false;
     next.shareControls = false;
     if (next.reviewMode === "never") next.reviewMode = "matters";
   }
@@ -171,7 +245,11 @@ function select(choice, next, config) {
 }
 
 module.exports = {
-  Foundry,
+  client,
+  options,
+  option,
+  acceptsAudio,
+  spokenStop,
   install,
   preferences,
   configured,
@@ -181,7 +259,6 @@ module.exports = {
   deployments,
   provider: () => "foundry",
   models: (config) => ({ foundry: config.models?.foundry || defaults.foundry }),
-  voice: false,
   localModels: false,
   restrictMedia,
 };
