@@ -7,6 +7,7 @@ This personal fork uses **Microsoft Foundry with Microsoft Entra ID** for chat, 
 3. Choose **Connect Microsoft Foundry**, enter the resource URL (`https://<resource>.openai.azure.com`) and click **Connect**. Only a synthetic image and question are used for this check. Choose Sol, Astra or Luna and press **Continue**. Later, use **Settings → Your AI → Switch** to repeat the check.
 4. **Settings → Voice** starts at **Off**. Choose **Czech with MAI** for MAI-Transcribe → the model in **Your AI** → Harper or Grant (MAI-Voice 2.1 Flash or 2.1). Or choose **GPT Realtime 2.1** for a native spoken conversation with Marin or Cedar. The latter needs a `gpt-realtime-2.1` deployment. Speech requires **Cognitive Services User** access, not just chat access.
 5. Close Settings and press the **microphone** in the bar to start sharing audio and screen images with Foundry. Try “Řekni celou českou větou kolik je pět plus dva.” Wait for playback to end before speaking again. Use **Stop** or **Esc** to end the session. Voice cannot approve actions. To use **One window only**, type instead.
+6. Optional: enable **Settings → Your AI → MAI Decision 1.1 (experiment)**. Type “Je na obrazovce chybové hlášení?” or ask it in **Czech with MAI**. This sends one image to `Decision-1.1` instead of chat, for a yes/no/unsure reply only. It starts off, cannot approve actions and does not affect GPT Realtime. See [measurements versus Sol and requirements](docs/tomputer/DECISION.md).
 
 To run from a reviewed checkout with Node.js 24 and npm, use a normal Windows path, not a `\\?\` path:
 

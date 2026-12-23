@@ -112,7 +112,7 @@ function restrictMedia(session, microphone = () => null) {
 }
 
 function options(config) {
-  const result = {};
+  const result = { maiDecision: config.maiDecision === true };
   for (const [name, choices] of Object.entries(voiceOptions))
     result[name] = choices.includes(config[name]) ? config[name] : choices[0];
   return result;
@@ -121,9 +121,17 @@ function options(config) {
 function option(config, name, value) {
   if (name === "voice" && value === false)
     return { ...config, voice: false, foundryVoice: "off" };
-  if (typeof name !== "string" || !Object.hasOwn(voiceOptions, name)) return;
+  if (
+    typeof name !== "string" ||
+    (name !== "maiDecision" && !Object.hasOwn(voiceOptions, name))
+  )
+    return;
   if (!configured(config) || !config.foundry?.endpoint)
     throw Error("Connect Microsoft Foundry first.");
+  if (name === "maiDecision") {
+    if (typeof value !== "boolean") throw Error("Turn MAI Decision on or off.");
+    return { ...config, maiDecision: value };
+  }
   if (!voiceOptions[name].includes(value))
     throw Error("Choose a supported Foundry voice.");
   const next = { ...config, [name]: value };
@@ -172,7 +180,10 @@ function preferences(saved, env = process.env) {
     next.shareControls = false;
     if (next.reviewMode === "never") next.reviewMode = "matters";
   } else next.models = { foundry: next.models.foundry };
-  if (!next.provider || !next.foundry?.endpoint) next.foundryVoice = "off";
+  if (!next.provider || !next.foundry?.endpoint) {
+    next.foundryVoice = "off";
+    next.maiDecision = false;
+  }
   next.voice = next.foundryVoice !== "off";
   if (
     ["mic", "voice", "chatgpt", "local", "key", "server"].includes(
@@ -234,6 +245,7 @@ function select(choice, next, config) {
   ) {
     next.foundryVoice = "off";
     next.voice = false;
+    next.maiDecision = false;
     next.shareControls = false;
     if (next.reviewMode === "never") next.reviewMode = "matters";
   }

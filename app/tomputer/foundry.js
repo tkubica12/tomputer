@@ -7,6 +7,7 @@
 const { OpenAI, readResponse } = require("../openai");
 const { scopes, SignInError, Tokens, tenantPattern } = require("./entra");
 const { foundryService } = require("./catalog");
+const { errorCheck } = require("./decision");
 
 // Resource addresses that belong to Microsoft Foundry (Azure AI services).
 const resourceHost =
@@ -55,7 +56,7 @@ const capabilities = {
   },
   // Microsoft Decision 1.1: answers questions about a state with probabilities.
   decision: {
-    built: false,
+    built: true,
     scope: scopes.cognitive,
     host: "cognitiveservices",
     path: "/providers/microsoft/v1/systemone",
@@ -130,7 +131,7 @@ function signedFetch({
   capability = "chat",
   request = fetch,
 }) {
-  if (!["chat", "speech", "transcribe"].includes(capability))
+  if (!["chat", "speech", "transcribe", "decision"].includes(capability))
     throw Error("Unexpected Foundry capability.");
   const { scope } = capabilities[capability];
   const target =
@@ -241,6 +242,11 @@ class Foundry extends OpenAI {
     if (!offered(options.model)) throw Error("Unknown Foundry deployment.");
     super(null, options, signedFetch({ ...settings, request }));
     this.endpoint = settings.endpoint + capabilities.chat.path;
+    if (options.maiDecision === true)
+      this.screenCheck = errorCheck(
+        (init) => post(settings, "decision", init, 32 * 1024, request),
+        this.displayVersion,
+      );
   }
   // The typed client never calls the inherited Whisper gateway. Only a
   // connected MAI session may submit a finished clip, never a partial.

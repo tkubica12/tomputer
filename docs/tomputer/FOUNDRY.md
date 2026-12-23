@@ -12,7 +12,7 @@ tomputer sends every model request to one Microsoft Foundry resource (an Azure A
 | API | OpenAI v1 Responses API at `/openai/v1/responses`, the same client and request format as upstream's OpenAI connection (`app/openai.js`). No `api-version`. |
 | Models | Deployments `gpt-6.2-sol` (suggested), `gpt-6.3-astra` and `gpt-6-luna`. |
 | Role needed | **Cognitive Services User** (or Foundry User) on the resource. Cognitive Services OpenAI User is enough for chat, but not for Speech or Decision. |
-| Settings | `foundry.endpoint`, `foundry.tenantId`, `foundry.deployments` (the successful checks) and `models.foundry` (the selected deployment) in `%APPDATA%\Tomputer\preferences.json`. No secrets are saved. |
+| Settings | `foundry.endpoint`, `foundry.tenantId`, `foundry.deployments` (the successful chat checks), `models.foundry` (the selected deployment), voice choices and `maiDecision` in `%APPDATA%\Tomputer\preferences.json`. No secrets are saved. |
 | Environment | `TOMPUTER_FOUNDRY_ENDPOINT` and `TOMPUTER_FOUNDRY_TENANT_ID` are used when nothing is saved. |
 
 ## How it works
@@ -43,7 +43,7 @@ flowchart LR
    - `signedFetch` turns that 400 into a sign-in error with reason `tenant`.
    - With no tenant specified, setup then tries the other tenants the Azure CLI is signed in to (from `az account list`, at most 8). Only a successful deployment check can be confirmed. The saved tenant comes from the explicitly requested tenant, discovery or the signed-in account's tenant claim.
    - For a tenant, the broker picks a subscription in it and passes `--subscription`, so the CLI uses the account that's signed in there. With `--tenant` alone, the CLI uses its default account, which fails with AADSTS50020 when that account doesn't exist in the tenant.
-3. **Signing requests.** `signedFetch` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) is bound to one capability. The default accepts only the exact resource URL plus `/openai/v1/responses`. Speech uses the two specific HTTPS paths on the same resource's `cognitiveservices.azure.com` host below. The signer rejects other hosts, paths and queries **before** token lookup, checks cancellation again after lookup, sets `Authorization: Bearer <token>` and rejects redirects. A 401 forgets cached tokens. A 401, a 403 or a tenant mismatch becomes a safe `SignInError`. Transport errors never forward raw headers.
+3. **Signing requests.** `signedFetch` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) is bound to one capability. The default accepts only the exact resource URL plus `/openai/v1/responses`. Speech and Decision each use their own exact HTTPS paths on the same resource's `cognitiveservices.azure.com` host below. The signer rejects other hosts, paths and queries **before** token lookup, checks cancellation again after lookup, sets `Authorization: Bearer <token>` and rejects redirects. A 401 forgets cached tokens. A 401, a 403 or a tenant mismatch becomes a safe `SignInError`. Transport errors never forward raw headers.
 4. **The chat client.** `Foundry` extends upstream's `OpenAI` client, so screenshots, the desktop tool, streaming, `store: false`, `reasoning.effort: "low"`, `parallel_tool_calls: false` and replay of encrypted reasoning work exactly as upstream. Only the address and the sign-in differ. `app/main.js` maps the `foundry` connection to it.
 5. **Setup.** [app/tomputer/setup.js](../../app/tomputer/setup.js) replaces setup's "Choose your AI" step (`ai`) with one screen, "Connect Microsoft Foundry":
    - The address field is filled from the saved or environment address.
@@ -63,11 +63,22 @@ In **Settings → Voice** select a mode, then close Settings and press the micro
 - **GPT Realtime 2.1:** [realtime.js](../../app/tomputer/realtime.js) obtains the token in main, opens only the exact WSS deployment below without redirects and waits for the Czech audio session settings to be accepted before starting the mic. The model takes audio directly; no MAI transcription or local spoken Stop is promised in this mode. Upstream `Live` samples frames during speech, submits selected views, and validates complete tool responses against the current turn and bound screen. Only audio belonging to the final accepted response is played. `gpt-live-1.2` uses a different protocol and is not a fallback.
 - **Stop or Esc** ends capture, playback, the socket and pending work. The active bar's main frame alone can request the microphone. Both modes use 20 ms blocks of mono PCM16 at 24 kHz. The bar plays replies locally in that audio context; it withholds mic blocks during playback and briefly afterwards to avoid hearing its own reply. Speak again after playback. During action review no microphone blocks reach the AI, no speech can grant consent, and approval remains in its own window. A failure stops the session; type instead or check your resource's access and deployments.
 
+## Optional error-message check
+
+**Settings → Your AI → MAI Decision 1.1 (experiment)** appears after connecting. It saves a boolean `maiDecision`, off by default. Changing the setting stops the current session. Changing the resource or tenant turns it off. Setup tests chat deployments only; enabling this experiment requires the existing `Decision-1.1` deployment and access to it.
+
+Type **“Je na obrazovce chybové hlášení?”** or **“Is there an error message on screen?”** as a standalone request, or say the Czech question in **Czech with MAI**. [decision.js](../../app/tomputer/decision.js) recognizes only these questions and a few exact wording variants. In the first round, after the normal screen or selected-window binding, it sends that image and one fixed yes/no question instead of making a chat request. It does not send control hints, conversation history, personal preferences, the original prompt or tools to Decision. Standard MAI transcription and spoken replies still apply. Other requests, including a question followed by an action, use the normal guarded path. GPT Realtime does not use Decision.
+
+The main process validates `answers.error_visible.noul` from `microsoft-decision-1.1`. A probability of 0.8 or more means yes, 0.2 or less means no. In between, the bar says it cannot tell. Only fixed reply text can reach the bar and conversation history. No result permits input or approval. Stop cancels the request and a changed display invalidates the answer. Missing access, timeouts or malformed replies fail explicitly; there is no automatic retry on chat. For a detailed explanation, ask the chat model a follow-up.
+
+See [the paired measurements and live check](DECISION.md) for latency, token counts, correctness and limits.
+
 ## What leaves the computer
 
 | Destination | What | When |
 | --- | --- | --- |
-| The configured Foundry resource | Screenshots, the conversation and the desktop tool's results, with an Entra token | Each request to the model, as upstream sends to its providers |
+| The configured Foundry resource, chat | Screenshots, the conversation and the desktop tool's results, with an Entra token | Normal chat requests |
+| Same resource, MAI Decision | One bound image and a fixed error-message question | Only a matching request with the experiment on, instead of chat |
 | Same resource, Azure Speech | A completed voice clip for MAI-Transcribe; reply text for MAI-Voice | Only in the manually started MAI mode |
 | Same resource, GPT Realtime | Live mic audio, preferences, selected screen images and tool results | Only while manually listening in Realtime mode |
 | The candidate Foundry resource | One synthetic picture and a fixed question per deployment, with an Entra token | When you press Connect in setup, including tenant discovery |
@@ -107,7 +118,7 @@ What works with all three, checked live:
 
 ### Speech, Realtime and other capabilities
 
-`capabilities` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) records each host, path and token scope. `addressFor(endpoint, name)` builds the address. `realtime`, `speech` and `transcribe` are in use; the other voice protocols are inventory only.
+`capabilities` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) records each host, path and token scope. `addressFor(endpoint, name)` builds the address. `realtime`, `speech`, `transcribe` and `decision` are in use; the other voice protocols and the separate OpenAI Decisions API are inventory only.
 
 | Capability | What to use | Call shape |
 | --- | --- | --- |
@@ -116,10 +127,10 @@ What works with all three, checked live:
 | Voice Live | Any realtime deployment | `wss://<resource>.cognitiveservices.azure.com/voice-live/realtime?api-version=2025-10-01&model=…` |
 | `transcribe` (MAI speech to text) | MAI-Transcribe-2.5 (65 languages, including Czech). An Azure Speech feature, not a deployment. | `POST https://<resource>.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15`, multipart with an `audio` part and a `definition` part such as `{"locales":["cs"],"enhancedMode":{"enabled":true,"model":"MAI-Transcribe-2.5"}}`. Plain `Bearer` token. A Czech round trip came back word for word in about 0.6 s. Streaming: deployment `MAI-Transcribe-2-Streaming` (Preview) through the Speech SDK, not tested. |
 | `speech` (MAI text to speech) | MAI-Voice voices, all Preview. Czech: `cs-CZ-Harper` and `cs-CZ-Grant`, each `:MAI-Voice-2.1` or `:MAI-Voice-2.1-Flash`. | `POST https://<resource>.cognitiveservices.azure.com/tts/cognitiveservices/v1` with `Content-Type: application/ssml+xml`, `X-Microsoft-OutputFormat: raw-24khz-16bit-mono-pcm` and an SSML body with `<voice name="cs-CZ-Harper:MAI-Voice-2.1-Flash">`. |
-| `decision` (MAI Decision 1.1) | Deployment `Decision-1.1`, model `Microsoft-Decision-1.1` (GA) | `POST https://<resource>.cognitiveservices.azure.com/providers/microsoft/v1/systemone` with `{"model":"Decision-1.1","state":"…","questions":{"<name>":{"type":"noul","instructions":"…"}},"assets":{"screen.png":{"type":"image","format":"png","data_base64":"…"}}}`. Question types are `noul` (yes or no), `choice` (with `criteria` per option) and `score` (with a list of levels). Refer to an image as `image:screen.png`. Returns probabilities, not text, in 0.6–2 s (12 s cold). |
+| `decision` (MAI Decision 1.1) | Deployment `Decision-1.1`, model `Microsoft-Decision-1.1` version `1` (GA) | `POST https://<resource>.cognitiveservices.azure.com/providers/microsoft/v1/systemone` with `{"model":"Decision-1.1","state":"Current screen image:screen.png","questions":{"error_visible":{"type":"noul","instructions":"…"}},"assets":{"screen.png":{"type":"image","format":"png","data_base64":"…"}}}`. JPEG uses `screen.jpeg` and `jpeg`. Tomputer uses only `noul` (yes/no probability), not `choice` or `score`. |
 | Decisions API | `gpt-6-luna` only | `POST https://<resource>.openai.azure.com/openai/v1/decisions` with a list of `predicate`, `choice` or `score` questions and Responses-style `input`. |
 
-Notes for whoever builds these:
+Access and deployment notes:
 
 - Browser WebSockets can't send an `Authorization` header, so open every socket in the main process, as upstream's `app/realtime.js` does, and add the token there with `Tokens`.
 - Speech and Decision need **Cognitive Services User** or Foundry User. Cognitive Services OpenAI User covers only the OpenAI APIs.

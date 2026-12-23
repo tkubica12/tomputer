@@ -45,6 +45,7 @@ test("upstream names the renderer overlays rely on still exist", () => {
     "tip",
     "segments",
     "row",
+    "toggles",
   ])
     assert.match(ui, new RegExp(`^(?:const|function) ${name}\\b`, "m"), name);
   const setup = read("setup.js");
@@ -61,6 +62,7 @@ test("upstream names the renderer overlays rely on still exist", () => {
   const settings = read("settings.js");
   assert.match(settings, /^const set = async/m);
   assert.match(settings, /^const attempt = /m);
+  assert.match(settings, /^ {2}ai\(\) \{/m);
   assert.match(settings, /^ {2}voice\(\) \{/m);
   assert.match(settings, /^function aiStatus\(\) \{/m);
   assert.match(settings, /^const pages = \{/m);
@@ -103,7 +105,16 @@ test("the main process and preload keep their marked hooks", () => {
   assert.match(read("setup-window.js"), /^ {2}"ai",$/m);
 });
 
-test("voice adapters keep final transcription, desktop binding and playback hooks", () => {
+test("live comparisons can still read upstream usage, language and timing", () => {
+  assert.equal(typeof require("../../app/chat-stream").events, "function");
+  assert.equal(
+    typeof require("../../app/languages").languageInstructions,
+    "function",
+  );
+  assert.equal(typeof require("../../scripts/results").median, "function");
+});
+
+test("voice and Decision keep final transcription, desktop binding and playback hooks", () => {
   const bar = read("bar.js");
   assert.match(bar, /if \(!playback\?\.muted\) sky\.send\("audio", data\)/);
   assert.match(bar, /playback\?\.stop\(\)/);
@@ -113,6 +124,8 @@ test("voice adapters keep final transcription, desktop binding and playback hook
   assert.match(chat, /this\.finalTranscript\(audio, turn\.signal\)/);
   assert.match(chat, /this\.readAloud\?\.\(answer, turn\.signal\)/);
   assert.match(chat, /this\.workflow\?\.\(text\)/);
+  assert.match(chat, /!i && this\.screenCheck\?\.\(text, url, turn\.signal\)/);
+  assert.match(read("main.js"), /displayVersion: \(\) => displayVersion/);
   const live = read("realtime.js");
   assert.match(live, /if \(this\.constructor\.deferred\) return/);
   assert.match(live, /^ {2}listen\(model\) \{/m);

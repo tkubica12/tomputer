@@ -153,6 +153,14 @@ class ChatCompletions {
           }
         : { type: "text", text };
       this.unfinished = { text };
+      // tomputer: a read-only screen check and chat share final delivery.
+      const reply = async (answer, original = answer) => {
+        if (turn.signal.aborted) return;
+        this.unfinished = null;
+        this.remember(text, original);
+        if (this.done(answer) && !turn.signal.aborted)
+          await this.readAloud?.(answer, turn.signal);
+      };
       const seen = new Set();
       const view = new View(this);
       let box, correctionRound;
@@ -164,6 +172,13 @@ class ChatCompletions {
           const shot = await view.read(() => !turn.signal.aborted, box);
           if (turn.signal.aborted) return;
           const { image: url, hint, prompt: mode } = shot;
+          // tomputer: only the first bound view, never a result of an action.
+          const check = !i && this.screenCheck?.(text, url, turn.signal);
+          if (check) {
+            this.status("Thinking…");
+            await reply(await check);
+            return;
+          }
           const content = [
             i
               ? {
@@ -220,17 +235,13 @@ class ChatCompletions {
         if (!message.tool_calls?.length) {
           if (typeof message.content !== "string" || !message.content.trim())
             throw Error("No answer from this model.");
-          this.unfinished = null;
-          this.remember(text, message.content);
           let answer = message.content;
           if (!dialogue && desktopAsText(answer)) {
             const hint =
               "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
             answer += "\n\n" + (this.tr?.(hint) ?? hint);
           }
-          // tomputer: speak only a final model reply the guard accepted.
-          if (this.done(answer) && !turn.signal.aborted)
-            await this.readAloud?.(answer, turn.signal);
+          await reply(answer, message.content);
           return;
         }
         if (

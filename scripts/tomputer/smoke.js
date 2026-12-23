@@ -185,6 +185,7 @@ app
     assert.equal(initial.configured, false);
     assert.equal(initial.provider, "foundry");
     assert.equal(initial.voice, false);
+    assert.equal(initial.maiDecision, false);
     assert.equal(initial.autoListen, false);
     assert.equal(initial.packagedVoice, false);
     assert.equal(initial.shareControls, false);
@@ -396,6 +397,27 @@ app
     await run('set("foundryVoice", "off")');
     assert.equal(await run('sky.invoke("voice")'), undefined);
     await run('openSettings("ai")');
+    await assert.rejects(
+      setup('sky.invoke("set", "maiDecision", true)'),
+      /setting/,
+    );
+    await assert.rejects(
+      run('sky.invoke("set", "maiDecision", "true")'),
+      /Decision/,
+    );
+    const decisionSwitch = '$("settings").querySelector("button[role=switch]")';
+    assert.equal(
+      await run(`${decisionSwitch}.getAttribute("aria-checked")`),
+      "false",
+    );
+    await run(`${decisionSwitch}.click()`);
+    await until(() => run("prefs.maiDecision === true"), "Decision on");
+    assert.equal(JSON.parse(preferences()).maiDecision, true);
+    assert.equal(await run("prefs.reviewMode"), "matters");
+    await picture(bar, "decision");
+    await run(`${decisionSwitch}.click()`);
+    await until(() => run("prefs.maiDecision === false"), "Decision off");
+    assert.equal(JSON.parse(preferences()).maiDecision, false);
     await assert.rejects(
       run('sky.invoke("connect", {connection:"foundry",model:"gpt-6-luna"})'),
       /Foundry/,

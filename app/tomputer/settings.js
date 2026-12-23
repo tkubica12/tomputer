@@ -94,7 +94,20 @@
       ? tr("Signed in with Microsoft Entra ID")
       : tr("Not set up yet");
   const ai = pages.ai;
-  pages.ai = () => (prefs.configured ? ai() : pages.switch());
+  pages.ai = () => {
+    if (!prefs.configured) return pages.switch();
+    return [
+      ...ai(),
+      toggles(
+        tr("MAI Decision 1.1 (experiment)"),
+        tr(
+          "For “Is there an error message on screen?”, send one image to Decision instead of chat.",
+        ),
+        prefs.maiDecision,
+        pick("maiDecision"),
+      ),
+    ];
+  };
   pages.switch = () => [
     opens(
       "Microsoft Foundry",

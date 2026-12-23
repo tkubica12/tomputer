@@ -1,6 +1,8 @@
 # Security and privacy
 
 > **Tomputer (Windows x64):** Only the configured Microsoft Foundry resource receives model requests. [Data destinations and controls](docs/tomputer/FOUNDRY.md#what-leaves-the-computer) replace the upstream provider list below. Voice is off by default. After a manual start, MAI receives complete clips and reply text, or GPT Realtime receives live audio. Both can receive selected screen images. No voice approvals, API keys, local models or automatic microphone startup. Use Stop or Esc to end capture, playback and pending work.
+>
+> The separate **MAI Decision 1.1** experiment is off by default. Only for the [standalone error-message check](docs/tomputer/FOUNDRY.md#optional-error-message-check) does it send one bound image and a fixed question to the same resource instead of chat. Its probability can select a fixed answer only, not a tool, permission or approval. The question and answer stay in the normal short conversation history and can accompany later chat requests.
 
 [Report a vulnerability privately on GitHub](https://github.com/saadkamal/opensky/security/advisories/new). Include the version, your desktop setup, steps to reproduce the problem with sample data and the likely impact. Keep keys, recordings, personal screenshots and exploit details out of public issues. Security fixes target the latest release.
 

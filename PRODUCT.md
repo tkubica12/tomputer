@@ -3,6 +3,8 @@
 > **Tomputer override:** Windows x64, Microsoft Foundry with Entra ID only. Setup skips the microphone. **Continue** saves the resource, tenant and checked chat models together; a different resource or tenant resets voice, control-name sharing and “Never ask”. No upstream AI, local model server, voice trial or upstream update channel is active. The desktop approval, focus and Stop rules below still apply. See [Foundry](docs/tomputer/FOUNDRY.md).
 >
 > **Tomputer voice (VOICE-1–13, ASK-5):** **Settings → Voice** defaults to **Off**, with a separate typing language. Enable Czech MAI speech with the model in **Your AI**, or GPT Realtime 2.1. Press the microphone to start; never on open or login. MAI sends final clips only. Realtime streams during listening. No mic audio goes to Foundry during playback or approval. Only local clicks and supported key shortcuts can approve. A final MAI “Zastav” or “Stop” ends listening before a picture or action. In both modes use Stop or Esc at any time.
+>
+> **Tomputer Decision (AI-3, AI-5, ASK):** **Settings → Your AI → MAI Decision 1.1 (experiment)** is off by default and resets on resource or tenant change. For a standalone “Je na obrazovce chybové hlášení?” or its English equivalent, it can replace chat on the first bound view with a [read-only error check](docs/tomputer/FOUNDRY.md#optional-error-message-check). It can answer yes, no or unsure, never take or approve an action. No fallback on failure. This applies to typing and final MAI transcripts, not GPT Realtime.
 
 Everything Opensky does, in one place: what each feature is for, how it behaves, the rules it has to follow, what it looks like, where it works and which files make it happen.
 
