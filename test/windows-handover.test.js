@@ -144,6 +144,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   };
   const bounds = { x: 0, y: 0, width: 1000, height: 1000 };
   const mocks = {
+    "./tomputer/main": require("./tomputer/upstream"), // tomputer: exercise upstream providers
     electron: {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
       shell: {

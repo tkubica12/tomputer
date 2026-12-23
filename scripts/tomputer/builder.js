@@ -6,7 +6,7 @@
 // Build with `node scripts/tomputer/dist.js`.
 const { build } = require("../../package.json");
 
-const { mac, linux, ...shared } = build;
+const { mac, linux, nsis, ...shared } = build;
 const name = "Tomputer";
 
 module.exports = {
@@ -19,7 +19,7 @@ module.exports = {
     name: "tomputer",
     productName: name,
     description:
-      "Control your Windows desktop by voice or text, with Microsoft Foundry",
+      "Control your Windows desktop by typing, with Microsoft Foundry",
     homepage: "https://github.com/tkubica12/tomputer",
     repository: {
       type: "git",
@@ -31,13 +31,9 @@ module.exports = {
   publish: { provider: "github", owner: "tkubica12", repo: "tomputer" },
   win: {
     ...build.win,
-    target: [
-      { target: "nsis", arch: ["x64"] },
-      { target: "zip", arch: ["x64"] },
-    ],
-  },
-  nsis: {
-    ...build.nsis,
-    artifactName: name + "-${version}-win-${arch}-Setup.exe",
+    extraResources: build.win.extraResources.filter(
+      ({ to }) => to === "controls",
+    ),
+    target: [{ target: "zip", arch: ["x64"] }],
   },
 };

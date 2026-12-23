@@ -44,6 +44,7 @@ function desktop(platform, client, extra = {}, wait = async () => {}, app) {
   ipcMain.handle = () => {};
   const bounds = { x: 0, y: 0, width: 1000, height: 1000 };
   const mocks = {
+    "./tomputer/main": require("./tomputer/upstream"), // tomputer: exercise upstream providers
     electron: {
       app: {
         commandLine: { appendSwitch() {} },

@@ -26,6 +26,7 @@ function voiceSetup(platform = "win32") {
     },
   };
   const mocks = {
+    "./tomputer/main": require("./tomputer/upstream"), // tomputer: upstream trial fixture
     electron: {
       ipcMain,
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },

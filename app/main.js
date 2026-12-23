@@ -75,10 +75,6 @@ const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
-  takeProviderEnvironment,
-  availableKey,
-  modelSettings,
-  credentials,
   readKey,
   saveConfig,
   codexModels,
@@ -173,8 +169,7 @@ const tomputer = require("./tomputer/main");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
-const provider = () =>
-  config.provider || availableKey(config, providerEnv) || "chatgpt";
+const provider = () => tomputer.provider(config, providerEnv); // tomputer: no fallback
 let auth;
 async function account(login) {
   auth?.close("Sign-in cancelled.");
@@ -226,7 +221,8 @@ const shortcuts = new LocalCommands();
 // actual input and capture, including native Wayland clients.
 // GNOME does the same through its desktop portal.
 const compositor = Boolean(driver.hypr || driver.gnome);
-const providerEnv = takeProviderEnvironment(process.env);
+// tomputer: scrub inherited keys before any child starts, never keep them.
+const providerEnv = tomputer.environment(process.env);
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
 let bar,
@@ -876,13 +872,14 @@ function settings() {
     updateProgress,
     provider: connection,
     configured: configured(),
-    model: modelSettings(config, providerEnv)[connection] || chosen,
-    models: modelSettings(config, providerEnv),
+    model: tomputer.models(config)[connection] || chosen, // tomputer: Foundry only
+    models: tomputer.models(config),
+    deployments: tomputer.deployments(config), // tomputer: checked models in this resource
     locale,
-    credentials: credentials(config, providerEnv),
+    credentials: {}, // tomputer: no keys
     customBaseUrl: config.customBaseUrl || "",
     // Who turns speech into text: this computer or the AI itself.
-    hears: hearsDirectly() ? "ai" : "here",
+    hears: tomputer.voice ? (hearsDirectly() ? "ai" : "here") : "off", // tomputer
     language: languageCode(config.language),
     languages: languageCatalog(),
     preferences: config.preferences || "",
@@ -943,6 +940,7 @@ const ours = (event) => setup?.owns(event) || fromBar(event);
 function handle(name, fn) {
   setupHandler(name, (event, ...args) => {
     if (!ours(event)) throw Error("Unknown window.");
+    tomputer.check(name, ...args); // tomputer: reject upstream providers and speech
     return fn(...args);
   });
 }
@@ -952,6 +950,7 @@ setupHandler("set", (event, name, value) => {
     (name === "oneWindow" && (!fromBar(event) || (value && !windowSupported)))
   )
     throw Error("That setting couldn’t be changed.");
+  tomputer.check("set", name, value); // tomputer: no voice or auto-listen
   return change(name, value);
 });
 handle("account", (login) => account(login === true));
@@ -1083,6 +1082,7 @@ handle("connect", async (choice) => {
   // Check the form first, so a key is only ever sent to its own service.
   const original = config;
   let next = prepare();
+  tomputer.select(choice, next, config); // tomputer: bind the tested resource
   const secret = readKey(connection, next, safeStorage, providerEnv);
   // Setup chooses from the signed-in catalog. A ChatGPT shortcut in
   // Settings can name a model this account doesn't offer.
@@ -1149,7 +1149,7 @@ handle("connect", async (choice) => {
   return settings();
 });
 // tomputer: setup's Foundry screen signs in and tests deployments here.
-tomputer.install({ handle, config: () => config, write });
+tomputer.install({ handle, config: () => config });
 handle("forgetKey", () => {
   const slot = slots[provider()];
   if (!slot) return settings();
@@ -3060,7 +3060,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
 // The model ChatGPT picked when nobody chose one.
 let chosen = "";
 function configured() {
-  return Boolean(config.provider || availableKey(config, providerEnv));
+  return tomputer.configured(config, providerEnv); // tomputer: never infer from API keys
 }
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
@@ -3142,7 +3142,7 @@ function connect() {
     prepare,
     tr: trace,
     provider: mode,
-    model: modelSettings(config, providerEnv)[mode],
+    model: tomputer.models(config)[mode], // tomputer: only catalog deployments
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     ...(mode === "here" ? { server: () => onDevice.start() } : {}),
     speed: config.speed,
@@ -3363,6 +3363,7 @@ ipcMain.on("hide", () => {
   if (!bar.isDestroyed()) hideBar();
 });
 ipcMain.on("audio", (_, bytes) => {
+  if (!tomputer.voice) return; // tomputer: no speech input
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
   // While a question is open, nothing said reaches the AI.
@@ -3370,6 +3371,7 @@ ipcMain.on("audio", (_, bytes) => {
   else live?.audio(bytes);
 });
 ipcMain.handle("voice", async (event, automatic = false, trialId) => {
+  if (!tomputer.voice) return; // tomputer: includes setup trials
   if (event.sender !== bar?.webContents) return;
   // A delayed trial request must never open a regular voice session.
   if (trialId !== undefined && (!setup?.trial || trialId !== setup.trialId))
@@ -4098,10 +4100,12 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
-    packagedWhisper();
+    config = tomputer.preferences(config); // tomputer: ignore old providers and voice settings
+    if (tomputer.localModels) packagedWhisper(); // tomputer: no local speech
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
+    tomputer.restrictMedia(session.defaultSession); // tomputer: deny microphone and camera
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
       if (waylandOnly || req.frame !== bar.webContents.mainFrame)
         return callback(null);
@@ -4147,11 +4151,13 @@ else
         if (!setup?.coach?.isFocused()) noteWindow();
       });
     if (!waylandOnly) {
-      onDevice = new OnDevice({
-        programs: packagedPrograms("llama"),
-        folder: path.join(app.getPath("userData"), "models"),
-        changed: (state) => setup?.send("onDevice", state),
-      });
+      if (tomputer.localModels)
+        onDevice = new OnDevice({
+          // tomputer: no local models
+          programs: packagedPrograms("llama"),
+          folder: path.join(app.getPath("userData"), "models"),
+          changed: (state) => setup?.send("onDevice", state),
+        });
       setup = new Setup({
         permissions: permissionState,
         transcribe: (audio, signal) =>

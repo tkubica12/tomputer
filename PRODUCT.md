@@ -1,5 +1,7 @@
 # The Opensky product guide
 
+> **Tomputer override:** Windows x64, typed requests only. Setup skips the microphone and checks Microsoft Foundry deployments with Entra ID. **Continue** saves the resource, tenant and model together; a new resource or tenant resets control-name sharing and “Never ask”. Settings lists only checked models and offers **Language** instead of **Voice**. No upstream AI, local model server, voice trial or upstream update channel is active. The desktop approval, focus and Stop rules below still apply. See [Foundry](docs/tomputer/FOUNDRY.md).
+
 Everything Opensky does, in one place: what each feature is for, how it behaves, the rules it has to follow, what it looks like, where it works and which files make it happen.
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.

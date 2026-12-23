@@ -25,17 +25,18 @@ function status(config, env = process.env) {
   };
 }
 
-const plain = (error) =>
-  error instanceof SignInError || error?.message ? error.message : "";
+function plain(error) {
+  if (error instanceof SignInError) return error.message;
+  if (error?.message?.startsWith("Microsoft Foundry has no deployment"))
+    return "Not deployed in this resource.";
+  return "Couldn’t check this model. Try again.";
+}
 
-// Sign in, then check each offered deployment with one tiny test picture.
-// The address and tenant are saved only once a deployment answered, so a
-// typo never replaces a resource that works.
+// Probe only. The person may still choose to keep their existing resource.
 async function connect(
   value,
   {
     config,
-    write,
     tokens,
     env = process.env,
     request = fetch,
@@ -44,7 +45,7 @@ async function connect(
   },
 ) {
   const endpoint = normalizeEndpoint(value?.endpoint);
-  const saved = foundrySettings(config(), env);
+  const saved = status(config(), env);
   let tenantId = normalizeTenant(
     value?.tenantId ?? (saved.endpoint === endpoint ? saved.tenantId : ""),
   );
@@ -84,13 +85,9 @@ async function connect(
   if (!current()) return null;
   const signIn = results.find((r) => r.error instanceof SignInError)?.error;
   if (results.every((r) => r.error) && signIn) throw signIn;
-  if (results.some((r) => !r.error)) {
-    const next = config();
-    write({ ...next, foundry: { endpoint, tenantId } });
-  }
   return {
     endpoint,
-    tenantId,
+    tenantId: tenantId || normalizeTenant(account.tenantId),
     account: account.name,
     models: results.map(({ id, sees, error }) => ({
       id,

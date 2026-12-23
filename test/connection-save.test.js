@@ -19,6 +19,7 @@ function session(initial = {}, env = {}, disk = {}) {
   const ipcMain = new EventEmitter();
   ipcMain.handle = (name, fn) => (handlers[name] = fn);
   const mocks = {
+    "./tomputer/main": require("./tomputer/upstream"), // tomputer: exercise upstream providers
     electron: {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
       ipcMain,

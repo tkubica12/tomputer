@@ -30,12 +30,12 @@ Upstream's contributor process does not apply here: there is no announcement ste
 
 ## Windows only
 
-- Build and package only Windows x64: `node scripts/tomputer/dist.js` (installer and zip) or `node scripts/tomputer/dist.js --dir`. Add `--skip-servers` to reuse the speech, vision and screen helpers already built in `vendor/`. The packaged app is called Tomputer, keeps its settings in `%APPDATA%\Tomputer` and never offers upstream Opensky updates.
+- Build and package only Windows x64: `npm run dist` (ZIP) or `npm run pack` (development directory). Both use `scripts/tomputer/dist.js` and build only the Windows controls helper. Do not include Whisper or llama. The packaged app is called Tomputer, keeps its settings in `%APPDATA%\Tomputer` and never offers upstream Opensky updates.
 - CI runs on `windows-latest` only. Don't add macOS or Linux jobs, packaging or features. Leave upstream's macOS and Linux code untouched rather than deleting it.
 
 ## Microsoft Foundry with Entra ID only
 
-- Every model request goes to the configured Foundry resource with a Microsoft Entra access token. Never add API keys, another provider, a local model or any fallback that sends data somewhere else. Upstream's other providers stay in the code but hidden from setup and Settings.
+- Every model request goes to the configured Foundry resource with a Microsoft Entra access token. Never add API keys, another provider, a local model or any fallback that sends data somewhere else. Enforce this in the main process, not just setup and Settings. The upstream CLI and local speech are disabled; keep the microphone off until a separate voice change is approved.
 - Tokens come from [app/tomputer/entra.js](app/tomputer/entra.js) in the main process. They never reach a renderer, a log, an error message, a saved file, a URL or the environment of a child process. `signedFetch` in [app/tomputer/foundry.js](app/tomputer/foundry.js) adds the token only to requests for the configured resource.
 - Azure resources live in the subscription named **tokubica**. A deployment made for tomputer is named after its model, like `gpt-6.2-sol`.
 - New Foundry capabilities (realtime voice, MAI speech-to-text and text-to-speech, MAI Decision) plug in through `capabilities` in [app/tomputer/foundry.js](app/tomputer/foundry.js) and the shared `Tokens` store. Document each new destination in [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md) before shipping it.
@@ -78,9 +78,9 @@ node --test test/tomputer/
 npm run check
 ```
 
-- Run `node scripts/start.js scripts/tomputer/smoke.js` for desktop, renderer or IPC changes. It drives setup's Foundry screen and Settings in real windows, in an isolated profile, with a simulated Foundry resource and sign-in. Upstream's `npm run smoke` covers the rest of the app's first launch, but stops at "Choose your AI", which the fork replaces; a failure before that is real. Run both from a normal path (`D:\…`), not a `\\?\D:\…` one, where Electron's windows don't load.
+- Run `npm run smoke` for desktop, renderer or IPC changes. It drives the actual windows in an isolated profile with synthetic Foundry and Entra responses. `npm run smoke:upstream` retains the original scenario for reference; it expects voice onboarding that the fork intentionally omits. Use a normal path (`D:\…`), not a `\\?\D:\…` one.
 - Run `node scripts/tomputer/check-foundry.js` after changing the Foundry or Entra code. It signs in through the Azure CLI and sends only synthetic text and a small synthetic test picture to each Foundry deployment.
-- For packaging changes, run `node scripts/tomputer/dist.js --dir` without signing credentials.
+- For packaging changes run `npm run audit:deps`, `npm run pack -- --publish never` and `npm run dist` without signing credentials. Report unsupported registry checks instead of changing feeds or bypassing checks.
 - Ask the person before any test that sends real desktop input, uses the microphone or shares the real screen.
 
 ## Sync with upstream

@@ -30,13 +30,15 @@ class SignInError extends Error {
 }
 
 const messages = {
-  missing: "Install the Azure CLI and run “az login”, then try again.",
-  expired: "Sign in to Azure with “az login”, then try again.",
+  missing:
+    "Install the Azure CLI and run “az login --use-device-code”, then try again.",
+  expired:
+    "Sign in to Azure with “az login --use-device-code”, then try again.",
   slow: "The Azure CLI didn’t answer in time. Try again.",
   refused:
-    "Microsoft Entra didn’t sign you in ({code}). Run “az login”, then try again.",
+    "Microsoft Entra didn’t sign you in ({code}). Run “az login --use-device-code”, then try again.",
   unreadable:
-    "The Azure CLI returned no usable token. Run “az login”, then try again.",
+    "The Azure CLI returned no usable token. Run “az login --use-device-code”, then try again.",
 };
 
 // Names that may hold someone's secrets. The broker doesn't need them.

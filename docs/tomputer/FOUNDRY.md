@@ -6,13 +6,13 @@ tomputer sends every model request to one Microsoft Foundry resource (an Azure A
 
 | | |
 | --- | --- |
-| Sign-in | Microsoft Entra ID through the Azure CLI (`az login`). Tokens for `https://cognitiveservices.azure.com/.default`. |
+| Sign-in | Microsoft Entra ID through the Azure CLI (`az login --use-device-code`). Tokens for `https://cognitiveservices.azure.com/.default`. |
 | Where tokens live | In memory in the main process, until 5 minutes before they expire. Never in a renderer, log, error, file, URL or child environment. |
 | Address | The resource, like `https://<resource>.openai.azure.com`. Any of its hosts or a pasted project or API address is accepted and reduced to the resource. |
 | API | OpenAI v1 Responses API at `/openai/v1/responses`, the same client and request format as upstream's OpenAI connection (`app/openai.js`). No `api-version`. |
 | Models | Deployments `gpt-6.2-sol` (suggested), `gpt-6.3-astra` and `gpt-6-luna`. |
 | Role needed | **Cognitive Services User** (or Foundry User) on the resource. Cognitive Services OpenAI User is enough for chat, but not for Speech or Decision later. |
-| Settings | `foundry.endpoint` and `foundry.tenantId` in `%APPDATA%\Tomputer\preferences.json`. No secrets are saved. |
+| Settings | `foundry.endpoint`, `foundry.tenantId`, `foundry.deployments` (the successful checks) and `models.foundry` (the selected deployment) in `%APPDATA%\Tomputer\preferences.json`. No secrets are saved. |
 | Environment | `TOMPUTER_FOUNDRY_ENDPOINT` and `TOMPUTER_FOUNDRY_TENANT_ID` are used when nothing is saved. |
 
 ## How it works
@@ -41,29 +41,29 @@ flowchart LR
 1. **Sign-in broker.** `Tokens` in [app/tomputer/entra.js](../../app/tomputer/entra.js) asks the Azure CLI for a token: `az account get-access-token --scope <scope> [--subscription <id> | --tenant <id>] --output json`. On Windows it runs `cmd.exe /d /c az …`, because the CLI is a `.cmd` script. Every argument is a fixed word or matched a strict pattern; nothing from a person, a model or a screen reaches the command line. The child process gets the environment minus every name that looks like a secret (`*_KEY`, `*SECRET`, `*TOKEN`, `*PASSWORD`). Requests for the same scope and tenant share one CLI call and one cached token.
 2. **The right tenant.** The Azure CLI's default account can be in another tenant than the resource, and the default changes whenever someone runs `az account set`. Foundry answers a token from another tenant with **HTTP 400** `Token tenant … does not match resource tenant.` and names no tenant. So:
    - `signedFetch` turns that 400 into a sign-in error with reason `tenant`.
-   - Setup's connect step then tries the other tenants the Azure CLI is signed in to (from `az account list`, at most 8), one model each, and keeps the first one the resource accepts. It saves that tenant with the address.
+   - With no tenant specified, setup then tries the other tenants the Azure CLI is signed in to (from `az account list`, at most 8). Only a successful deployment check can be confirmed. The saved tenant comes from the explicitly requested tenant, discovery or the signed-in account's tenant claim.
    - For a tenant, the broker picks a subscription in it and passes `--subscription`, so the CLI uses the account that's signed in there. With `--tenant` alone, the CLI uses its default account, which fails with AADSTS50020 when that account doesn't exist in the tenant.
-3. **Signing requests.** `signedFetch` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) adds `Authorization: Bearer <token>` only to requests for the configured resource's origin, with redirects turned off. Any other address, such as upstream's local speech server, passes through untouched. A 401 forgets the cached tokens. A 401, a 403 or a tenant mismatch becomes a `SignInError` whose message is safe to show; only an `AADSTS` code is ever taken from the CLI's output.
+3. **Signing requests.** `signedFetch` in [app/tomputer/foundry.js](../../app/tomputer/foundry.js) accepts only the exact resource URL plus `/openai/v1/responses`. It rejects other hosts, paths and query strings **before** token lookup or transport, checks cancellation again after lookup, sets `Authorization: Bearer <token>` and rejects redirects. A 401 forgets the cached tokens. A 401, a 403 or a tenant mismatch becomes a safe `SignInError`. Transport errors never forward raw headers.
 4. **The chat client.** `Foundry` extends upstream's `OpenAI` client, so screenshots, the desktop tool, streaming, `store: false`, `reasoning.effort: "low"`, `parallel_tool_calls: false` and replay of encrypted reasoning work exactly as upstream. Only the address and the sign-in differ. `app/main.js` maps the `foundry` connection to it.
 5. **Setup.** [app/tomputer/setup.js](../../app/tomputer/setup.js) replaces setup's "Choose your AI" step (`ai`) with one screen, "Connect Microsoft Foundry":
    - The address field is filled from the saved or environment address.
-   - **Connect** signs in and checks each deployment with one synthetic picture, red on the left and blue on the right (512 × 256 pixels). The address and tenant are saved only if at least one deployment answered, so a typo never replaces a working resource.
+   - **Connect** signs in and checks each deployment with one synthetic picture: a red circle on the left and a blue circle on the right (640 × 320). The probe does not change the active connection.
    - The screen shows "Signed in as …" and the models. A model that can't see pictures, or isn't deployed, is shown but can't be chosen. The first one that can see is suggested.
-   - **Continue** saves the model through upstream's `connect` handler, which keeps upstream's rules, such as asking again for every action after a provider change (AI-6).
+   - **Continue** atomically saves the latest checked address, tenant, successful deployments and chosen model through upstream's `connect` handler. A change of resource or tenant turns off control-name sharing and changes “Never ask” to “Moving, sending, buying, deleting”. “Every click and keystroke” remains in force if selected.
    - The foot link keeps the current choice or decides later, as upstream.
-6. **Settings.** [app/tomputer/settings.js](../../app/tomputer/settings.js) shows "Microsoft Foundry" as the only AI service, with the status "Signed in with Microsoft Entra ID", and opens the same setup screen to change it.
+6. **Settings.** [app/tomputer/settings.js](../../app/tomputer/settings.js) shows only Microsoft Foundry and models that passed the last saved check. Older profiles show just their saved model until checked again. Use **Your AI → Switch → Microsoft Foundry** to repeat the check. **Language** remains available directly in Settings.
 
-Upstream's other providers (ChatGPT, OpenAI and other API keys, local models, own server) stay in the code, unchanged and unreachable from the windows.
+The main process ignores inherited keys and legacy provider preferences, rejects legacy connection and voice IPC, and never chooses a fallback. An unconfigured profile cannot send model requests. The upstream CLI entry point is disabled because it selects providers independently. Built-in local commands remain local.
 
 ## What leaves the computer
 
 | Destination | What | When |
 | --- | --- | --- |
 | The configured Foundry resource | Screenshots, the conversation and the desktop tool's results, with an Entra token | Each request to the model, as upstream sends to its providers |
-| The configured Foundry resource | One synthetic picture and a fixed question per deployment | When you press Connect in setup |
+| The candidate Foundry resource | One synthetic picture and a fixed question per deployment, with an Entra token | When you press Connect in setup, including tenant discovery |
 | Microsoft Entra ID, through the Azure CLI | The CLI's own refresh tokens | When a token is needed or expires |
 
-Voice still uses upstream's local Whisper on the computer. Nothing is sent to a cloud speech service yet.
+This phase is **typing only**. There is no microphone setup, automatic listening, speech trial or audio submission. Electron denies microphone and camera requests. Screen sharing remains behind the bar's existing request and frame checks. Neither Whisper nor llama is started or bundled.
 
 ## Foundry inventory
 
@@ -82,10 +82,10 @@ All three accept a token for `https://cognitiveservices.azure.com/.default` or `
 | Family | Deployment | Model version | SKU | Notes |
 | --- | --- | --- | --- | --- |
 | Sol | `gpt-6.2-sol` | 2026-11-17 | GlobalStandard | Read every test picture correctly, including very small ones. Suggested. |
-| Astra | `gpt-6.3-astra` | 2026-12-11 | GlobalStandard | The most capable. Misread upstream's 64 × 32 test picture 2 times out of 3, so tomputer's check uses a 512 × 256 one. |
-| Luna | `gpt-6-luna` | 2026-09-22 | GlobalStandard | Quickest and cheapest. Swapped left and right on tiny pictures. Can spend a small output budget on reasoning alone. |
+| Astra | `gpt-6.3-astra` | 2026-12-11 | GlobalStandard | Misread some tiny test pictures. Passed the two-circle check. |
+| Luna | `gpt-6-luna` | 2026-09-22 | GlobalStandard | Sometimes reported the same color twice with adjacent solid halves. Passed five consecutive two-circle probes. |
 
-No newer Luna, Sol or Astra exists in the 10 regions checked. All three were already deployed; nothing was created.
+All three were already deployed; nothing was created. The resource also has `gpt-6.2-astra`, which is not in the three-model catalog. The synthetic check is not a guarantee of accuracy on real screens.
 
 What works with all three, checked live:
 
@@ -119,11 +119,11 @@ Notes for whoever builds these:
 ## Check it live
 
 ```sh
-az login
+az login --use-device-code
 node scripts/tomputer/check-foundry.js https://<resource>.openai.azure.com
 ```
 
-It takes the same path as setup: signs in, finds the resource's tenant, sends the synthetic picture to each deployment, then sends a two-turn tool call with the app's request shape, replaying the reasoning and the call. It prints who signed in and what each deployment did, never a token. Set `TOMPUTER_FOUNDRY_TENANT_ID` to skip the tenant search. It sends no screen, microphone or desktop input.
+It takes the same path as setup: signs in, finds the resource's tenant, sends the synthetic picture to each deployment, then checks for one simulated scroll and replays the reasoning and tool call with a synthetic result. It prints the resource, outcomes and timings, not account details or raw responses. Set `TOMPUTER_FOUNDRY_TENANT_ID` to skip the tenant search. It sends no screen, microphone or desktop input.
 
 ## Open ends
 

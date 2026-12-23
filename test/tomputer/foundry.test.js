@@ -265,7 +265,7 @@ test("settings come from preferences first, then the environment", () => {
   );
 });
 
-test("a token goes only to the Foundry resource, never to other addresses", async () => {
+test("neither data nor tokens can leave the configured Responses endpoint", async () => {
   const sent = [];
   const tokens = fakeTokens();
   const send = signedFetch({
@@ -278,17 +278,68 @@ test("a token goes only to the Foundry resource, never to other addresses", asyn
     },
   });
   await send(endpoint + "/openai/v1/responses", { headers: { A: "1" } });
-  await send("http://127.0.0.1:5000/secret/inference", {});
-  await send("https://synthetic.openai.azure.com.example.org/x", {});
+  for (const url of [
+    "http://127.0.0.1:5000/secret/inference",
+    "https://synthetic.openai.azure.com.example.org/x",
+    "https://other.openai.azure.com/openai/v1/responses",
+    endpoint + "/openai/v1/realtime",
+    endpoint + "/openai/v1/responses?api-key=synthetic",
+  ])
+    await assert.rejects(send(url, { body: "synthetic" }), /Foundry/);
+  assert.equal(tokens.calls.length, 1);
   assert.deepEqual(sent, [
     [
       endpoint + "/openai/v1/responses",
       "Bearer synthetic-token-" + tenant,
       "error",
     ],
-    ["http://127.0.0.1:5000/secret/inference", undefined, undefined],
-    ["https://synthetic.openai.azure.com.example.org/x", undefined, undefined],
   ]);
+});
+
+test("the chat client cannot select an unknown model or use upstream Whisper", async () => {
+  const options = { foundry: { endpoint }, tokens: fakeTokens() };
+  assert.throws(
+    () => new Foundry(null, { ...options, model: "other" }),
+    /deployment/,
+  );
+  const bot = new Foundry(
+    null,
+    { ...options, model: "gpt-6.2-sol" },
+    assert.fail,
+  );
+  await assert.rejects(bot.voiceReady(), /Voice/);
+  assert.throws(() => bot.audio(Buffer.alloc(10)), /Voice/);
+  await assert.rejects(bot.ask(null, Buffer.alloc(10)), /Voice/);
+  assert.deepEqual(options.tokens.calls, []);
+});
+
+test("a transport error cannot echo the Entra header to setup", async () => {
+  const send = signedFetch({
+    endpoint,
+    tokens: fakeTokens(),
+    request: async (_, init) => {
+      throw Error(init.headers.Authorization);
+    },
+  });
+  await assert.rejects(send(endpoint + "/openai/v1/responses"), (error) => {
+    assert.match(error.message, /Foundry/);
+    assert.doesNotMatch(inspect(error), /synthetic-token/);
+    return true;
+  });
+});
+
+test("media permissions refuse the microphone independently of renderer settings", () => {
+  let check, ask;
+  require("../../app/tomputer/main").restrictMedia({
+    setPermissionCheckHandler: (fn) => (check = fn),
+    setPermissionRequestHandler: (fn) => (ask = fn),
+  });
+  for (const permission of ["media", "audioCapture", "videoCapture"]) {
+    assert.equal(check(null, permission), false);
+    let result;
+    ask(null, permission, (allowed) => (result = allowed));
+    assert.equal(result, false);
+  }
 });
 
 test("a refused token is forgotten, and another tenant's token is named", async () => {
@@ -441,6 +492,8 @@ test("a deployment check sends one test picture and judges the answer", async ()
     (await check(() => stream(completed("I can't see images")))).sees,
     false,
   );
+  assert.equal((await check(() => stream(completed("Blue, red")))).sees, false);
+  assert.equal((await check(() => stream(completed("Red red")))).sees, false);
   await assert.rejects(
     check(() => new Response("{}", { status: 404 })),
     /no deployment named/,
@@ -467,7 +520,7 @@ function store(initial = {}) {
   };
 }
 
-test("an address is saved only once a deployment answered", async () => {
+test("a successful or refused probe never replaces the active connection", async () => {
   const disk = store({ provider: "chatgpt" });
   const seen = [];
   const result = await connect(
@@ -494,9 +547,7 @@ test("an address is saved only once a deployment answered", async () => {
       [false, false],
     ],
   );
-  assert.deepEqual(disk.writes, [
-    { provider: "chatgpt", foundry: { endpoint, tenantId: "" } },
-  ]);
+  assert.deepEqual(disk.writes, []);
   assert(!JSON.stringify(result).includes("synthetic-token"));
 
   const failing = store({ provider: "chatgpt" });
@@ -536,7 +587,7 @@ test("a token from another tenant is tried in the other signed-in tenants", asyn
     },
   );
   assert.equal(result.tenantId, other);
-  assert.deepEqual(disk.writes.at(-1).foundry, { endpoint, tenantId: other });
+  assert.deepEqual(disk.writes, []);
   const [first, ...rest] = foundryService.models.map((m) => m.id);
   // One probe per tenant, then every model in the one that answered.
   assert.deepEqual(tried.slice(foundryService.models.length), [
@@ -607,6 +658,98 @@ test("Foundry joins the services, and switching to it still asks again", () => {
   assert.equal(next.models.foundry, "gpt-6.2-sol");
   assert.equal(next.reviewMode, "matters");
   assert.equal(next.secret, undefined);
+});
+
+test("legacy keys, model overrides and saved providers cannot enable a connection or voice", () => {
+  const main = require("../../app/tomputer/main");
+  const inherited = {
+    OPENAI_API_KEY: "synthetic",
+    GEMINI_API_KEY: "synthetic",
+    OPENSKY_MODEL: "other",
+    OPENSKY_CUSTOM_BASE_URL: "http://localhost:5000",
+    TOMPUTER_FOUNDRY_ENDPOINT: endpoint,
+  };
+  const env = main.environment(inherited);
+  assert.equal(inherited.OPENAI_API_KEY, undefined);
+  assert.equal(env.GEMINI_API_KEY, undefined);
+  const saved = {
+    models: { foundry: "gpt-6-luna", openai: "other" },
+    secret: "synthetic",
+    voice: true,
+    localVoice: true,
+    autoListen: true,
+    routerAudio: true,
+    setupStep: "key",
+  };
+  for (const provider of [undefined, "openai", "chatgpt", "here", "custom"]) {
+    const config = main.preferences({ ...saved, provider }, env);
+    assert.equal(main.configured(config, env), false);
+    assert.equal(main.provider(config, env), "foundry");
+    assert.equal(config.secret, undefined);
+    assert.equal(config.setupStep, "ai");
+    assert.equal(config.voice, false);
+    assert.equal(config.localVoice, false);
+    assert.equal(config.autoListen, false);
+    assert.equal(config.routerAudio, undefined);
+  }
+  const valid = { ...saved, provider: "foundry" };
+  assert.equal(main.configured(valid, {}), false);
+  assert.equal(main.configured(valid, env), true);
+  assert.equal(
+    main.configured(
+      { ...valid, foundry: { endpoint: "https://example.org" } },
+      env,
+    ),
+    false,
+  );
+  assert.equal(
+    main.configured({ ...valid, models: { foundry: "other" } }, env),
+    false,
+  );
+  assert.deepEqual(main.models(main.preferences(valid, env)), {
+    foundry: "gpt-6-luna",
+  });
+});
+
+test("a changed Foundry resource does not inherit sharing or skipped reviews", async (t) => {
+  const main = require("../../app/tomputer/main");
+  const foundry = require("../../app/tomputer/foundry");
+  const previous = foundry.tokens();
+  const config = {
+    provider: "foundry",
+    models: { foundry: "gpt-6.2-sol" },
+    foundry: { endpoint, tenantId: tenant },
+    reviewMode: "never",
+    shareControls: true,
+  };
+  const address = "https://another.openai.azure.com";
+  foundry.configure({ store: fakeTokens() });
+  t.after(() =>
+    foundry.configure({
+      store: previous,
+      settings: () => ({ endpoint: "", tenantId: "" }),
+    }),
+  );
+  t.mock.method(global, "fetch", async () => stream(completed("red blue")));
+  let probe;
+  main.install({
+    config: () => config,
+    env: {},
+    handle: (_, fn) => (probe = fn),
+  });
+  await probe("connect", { endpoint: address });
+  const next = { ...config };
+  const choice = { endpoint: address, model: config.models.foundry };
+  assert.throws(
+    () => main.select({ ...choice, endpoint }, next, config),
+    /Check/,
+  );
+  main.select(choice, next, config);
+  assert.equal(next.foundry.tenantId, tenant);
+  assert.equal(next.foundry.endpoint, address);
+  assert.equal(next.reviewMode, "matters");
+  assert.equal(next.shareControls, false);
+  assert.equal(config.foundry.endpoint, endpoint);
 });
 
 test("updates never offer an upstream Opensky build", async () => {

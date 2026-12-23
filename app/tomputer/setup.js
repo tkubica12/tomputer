@@ -3,6 +3,20 @@
 // (ChatGPT, on this PC, API key, own server) stay in setup.js, unused.
 // test/tomputer/hooks.test.js checks that the names used here still exist.
 {
+  const welcome = screens.welcome;
+  screens.welcome = () => {
+    welcome();
+    view
+      .querySelector(".copy")
+      .replaceWith(
+        copy(
+          tr("Control your PC by typing"),
+          tr(
+            "Type a request. Microsoft Foundry can see your screen to help you follow the steps.",
+          ),
+        ),
+      );
+  };
   const foundry = () => {
     const mine = token;
     const address = h("input.field", {
@@ -15,9 +29,7 @@
     const below = h("div");
     const next = primary(tr("Connect"), test, { disabled: true });
     const note = safe(
-      tr(
-        "Signs in with your Microsoft account through the Azure CLI. Your screen and requests go only to this Azure resource.",
-      ),
+      tr("Only this Azure resource receives your requests and screen."),
     );
     const later = prefs.configured
       ? link(
@@ -106,6 +118,7 @@
         const saved = await sky.invoke("connect", {
           connection: "foundry",
           model: chosen,
+          endpoint: address.value,
         });
         if (!current(run)) return;
         if (!saved) return read();
@@ -132,7 +145,7 @@
       copy(
         tr("Connect Microsoft Foundry"),
         tr(
-          "Run “az login” first. tomputer uses your Foundry resource to read the screen and work out the steps.",
+          "Sign in with “az login --use-device-code”, then enter your Foundry resource address.",
         ),
         true,
       ),

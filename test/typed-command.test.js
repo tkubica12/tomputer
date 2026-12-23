@@ -99,6 +99,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     slots: {},
   });
   stub("../app/codex", { Subscription: Client });
+  stub("../app/tomputer/main", require("./tomputer/upstream")); // tomputer: upstream client fixture
   const main = require.resolve("../app/main");
   // A real command must come from the bar's main frame.
   const ends = new EventEmitter();

@@ -19,7 +19,21 @@ module.exports = async ({
           "Resources",
         )
       : join(appOutDir, "resources");
-  verifyResources(root, electronPlatformName, cpu, packager.projectDir);
+  const tomputer = packager.config.extraMetadata?.name === "tomputer";
+  if (tomputer)
+    require("./tomputer/verify").verify(
+      root,
+      electronPlatformName,
+      cpu,
+      packager.projectDir,
+    );
+  verifyResources(
+    root,
+    electronPlatformName,
+    cpu,
+    packager.projectDir,
+    tomputer,
+  );
 };
 
 // Recheck what was downloaded using the same checks as the build hook.
@@ -36,7 +50,13 @@ if (require.main === module) {
   );
 }
 
-function verifyResources(root, electronPlatformName, cpu, projectDir) {
+function verifyResources(
+  root,
+  electronPlatformName,
+  cpu,
+  projectDir,
+  tomputer = false,
+) {
   const entries = verifySources(
     join(root, "app.asar"),
     projectDir,
@@ -98,7 +118,7 @@ function verifyResources(root, electronPlatformName, cpu, projectDir) {
     return;
   }
   // Voice must work on a computer with nothing else installed.
-  verifyPrograms(root, electronPlatformName, cpu);
+  if (!tomputer) verifyPrograms(root, electronPlatformName, cpu);
   const name = "koffi-" + electronPlatformName + "-" + cpu;
   const binding = join(
     root,
@@ -119,10 +139,14 @@ function verifyResources(root, electronPlatformName, cpu, projectDir) {
     for (const file of [
       join(root, "..", "Opensky.exe"),
       binding,
-      join(root, "llama", "llama-server.exe"),
-      ...require("../app/whisper")
-        .programs("win32", cpu)
-        .map((file) => join(root, "whisper", file)),
+      ...(tomputer
+        ? []
+        : [
+            join(root, "llama", "llama-server.exe"),
+            ...require("../app/whisper")
+              .programs("win32", cpu)
+              .map((file) => join(root, "whisper", file)),
+          ]),
     ]) {
       const fd = openSync(file, "r");
       try {

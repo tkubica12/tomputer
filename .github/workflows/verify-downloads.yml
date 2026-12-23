@@ -33,6 +33,7 @@ jobs:
   mac:
     needs: staged
     if: >-
+      github.repository == 'saadkamal/opensky' &&
       !cancelled() &&
       ((inputs.platform == 'mac' && inputs.draft_id != '' && needs.staged.result == 'success') ||
        (inputs.draft_id == '' && ((github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'mac')) ||
@@ -82,7 +83,7 @@ jobs:
   # GitHub only lets writers read draft assets. Isolate this permission in a
   # job that never checks out code, unpacks files or runs the downloaded app.
   staged:
-    if: github.event_name == 'workflow_dispatch' && inputs.draft_id != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_id != '' && (github.repository == 'saadkamal/opensky' || inputs.platform == 'windows')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -213,6 +214,7 @@ jobs:
   linux:
     needs: staged
     if: >-
+      github.repository == 'saadkamal/opensky' &&
       !cancelled() &&
       ((inputs.platform == 'linux' && inputs.draft_id != '' && needs.staged.result == 'success') ||
        (inputs.draft_id == '' && ((github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'linux')) ||

@@ -7,6 +7,7 @@ permissions:
 
 jobs:
   linux:
+    if: github.repository == 'saadkamal/opensky' # tomputer: Windows x64 only
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -47,6 +48,7 @@ jobs:
   # The Windows app is packaged and signed elsewhere, but its speech and vision
   # servers can only be compiled on Windows.
   windows-servers:
+    if: github.repository == 'saadkamal/opensky' # tomputer: no local model servers
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

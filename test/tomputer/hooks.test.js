@@ -51,6 +51,11 @@ test("upstream names the renderer overlays rely on still exist", () => {
   const settings = read("settings.js");
   assert.match(settings, /^function aiStatus\(\) \{/m);
   assert.match(settings, /^const pages = \{/m);
+  assert.match(settings, /^const titles = \{/m);
+  assert.match(settings, /^const section = /m);
+  assert.match(settings, /^const languageName = /m);
+  assert.match(settings, /prefs\.deployments\.includes\(m\.id\)/);
+  assert.match(setup, /prefs\.hears === "off"/);
   assert.match(settings, /^ {2}switch\(\) \{/m);
   assert.match(settings, /^const quietly = /m);
 });
@@ -61,8 +66,15 @@ test("the main process and preload keep their marked hooks", () => {
   assert.match(main, /^ {4}foundry: tomputer\.Foundry, \/\/ tomputer$/m);
   assert.match(
     main,
-    /^tomputer\.install\(\{ handle, config: \(\) => config, write \}\);$/m,
+    /^tomputer\.install\(\{ handle, config: \(\) => config \}\);$/m,
   );
+  assert.match(main, /tomputer\.check\(name, \.\.\.args\)/);
+  assert.match(main, /tomputer\.select\(choice, next, config\)/);
+  assert.match(main, /tomputer\.restrictMedia\(session\.defaultSession\)/);
+  assert.match(main, /tomputer\.deployments\(config\)/);
+  assert.match(main, /config = tomputer\.preferences\(config\)/);
+  assert.match(main, /if \(tomputer\.localModels\) packagedWhisper\(\)/);
+  assert.doesNotMatch(main, /\bavailableKey\(/);
   assert.match(main, /^function handle\(name, fn\) \{/m);
   assert.match(main, /^function write\(next\) \{/m);
   assert.match(read("setup-preload.js"), /"foundry", \/\/ tomputer/);

@@ -1,4 +1,25 @@
-> **tomputer** is a personal, Windows-only fork of Opensky that uses only Microsoft Foundry with Microsoft Entra ID. Start with [AGENTS.md](AGENTS.md), [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md) and [UPSTREAM.md](UPSTREAM.md). Everything below is upstream Opensky's README.
+# Tomputer for Windows x64
+
+This personal fork uses **Microsoft Foundry with Microsoft Entra ID** for typed chat and screen understanding. No API keys, microphone or local model servers. The application can see your screen and send real input when you ask it to. Keep the default approval prompts on.
+
+1. Install the Azure CLI. In PowerShell, run `az login --use-device-code` and select the subscription with your Foundry resource (`tokubica` for this experiment).
+2. Extract the **entire** `Tomputer-0.9.11-win-x64.zip` and run `Opensky.exe` inside it. This is an unsigned experimental build, not a signed installer. Do not bypass Windows or organizational restrictions.
+3. Choose **Connect Microsoft Foundry**, enter the resource URL (`https://<resource>.openai.azure.com`) and click **Connect**. Only a synthetic image and question are used for this check. Choose Sol, Astra or Luna and press **Continue**. Later, use **Settings → Your AI → Switch** to repeat the check.
+
+To run from a reviewed checkout with Node.js 24 and npm, use a normal Windows path, not a `\\?\` path:
+
+```powershell
+node scripts\check-lockfile.js
+npm ci --ignore-scripts
+$env:TOMPUTER_FOUNDRY_ENDPOINT = 'https://<resource>.openai.azure.com'
+npm start
+```
+
+`npm run pack` builds the unpacked app. `npm run dist` writes the ZIP to `dist\`. See [Foundry setup and inventory](docs/tomputer/FOUNDRY.md), [fork rules](AGENTS.md) and [upstream synchronization](UPSTREAM.md).
+
+---
+
+**Upstream Opensky README follows.** Its downloads, AI providers, CLI and voice instructions do not apply to Tomputer.
 
 <p align="center">
   <a href="https://saadkamal.github.io/opensky/"><img src="docs/social.png" width="600" alt="Opensky — Your computer, by voice. Open source. Use your ChatGPT plan, your own key or local AI."></a>

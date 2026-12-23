@@ -5,13 +5,14 @@
 // Uses the address from the argument or TOMPUTER_FOUNDRY_ENDPOINT, and the
 // Azure CLI sign-in (`az login`). Sends only a tiny synthetic test picture and
 // synthetic text, never the screen, the microphone or desktop input. Prints
-// who signed in and what each deployment did, never a token.
+// what each deployment did, never a token, account name or raw response.
 const { Tokens } = require("../../app/tomputer/entra");
 const { connect } = require("../../app/tomputer/connect");
 const {
   normalizeEndpoint,
   signedFetch,
   capabilities,
+  offered,
   checkPicture,
 } = require("../../app/tomputer/foundry");
 const { foundryService } = require("../../app/tomputer/catalog");
@@ -25,6 +26,7 @@ const endpoint = normalizeEndpoint(
 const tenantId = process.env.TOMPUTER_FOUNDRY_TENANT_ID || "";
 const named = args.filter((a) => a !== address);
 const models = named.length ? named : foundryService.models.map((m) => m.id);
+if (!models.every(offered)) throw Error("Unknown Foundry deployment.");
 const tokens = new Tokens();
 
 // The same shape Opensky sends: Responses API, storage off, one function
@@ -69,8 +71,8 @@ async function respond(send, model, messages) {
     }),
   });
   if (!response.ok) {
-    const text = await response.text();
-    throw Error(`HTTP ${response.status}: ${text.slice(0, 300)}`);
+    await response.body?.cancel();
+    throw Error(`HTTP ${response.status}`);
   }
   const message = await readResponse(response);
   return { message, ms: Date.now() - started };
@@ -87,7 +89,14 @@ async function toolRound(send, model) {
   ];
   const first = await respond(send, model, messages);
   const call = first.message.tool_calls?.[0];
-  if (!call) return { called: false, ms: first.ms };
+  if (
+    call?.function?.name !== "desktop" ||
+    first.message.tool_calls.length !== 1
+  )
+    throw Error("Expected one desktop tool call.");
+  const args = JSON.parse(call.function.arguments);
+  if (args?.steps?.length !== 1 || args.steps[0]?.action !== "scroll")
+    throw Error("Expected a single simulated scroll.");
   messages.push(first.message, {
     role: "tool",
     tool_call_id: call.id,
@@ -95,44 +104,43 @@ async function toolRound(send, model) {
   });
   const second = await respond(send, model, messages);
   return {
-    called: true,
-    arguments: call.function.arguments,
-    replayed: typeof second.message.content === "string",
-    answer: second.message.content,
+    replayed:
+      !!second.message.content?.trim() && !second.message.tool_calls?.length,
     ms: first.ms + second.ms,
   };
 }
 
 (async () => {
   // Setup's own path: sign in, find the resource's tenant, test each picture.
-  let saved = {};
   const started = Date.now();
   const found = await connect(
     { endpoint, ...(tenantId ? { tenantId } : {}) },
-    { config: () => saved, write: (c) => (saved = c), tokens, env: {} },
+    { config: () => ({}), tokens, env: {} },
   );
   console.log(`Endpoint: ${found.endpoint}`);
   console.log(
-    `Signed in: ${found.account || "(no name claim)"} · tenant ${found.tenantId || "(Azure CLI default)"} · checked in ${Date.now() - started} ms`,
+    `Entra sign-in and deployment checks: ${Date.now() - started} ms`,
   );
   let failed = false;
   for (const { id, sees, problem } of found.models) {
     console.log(
       `${id}: picture test ${problem || (sees ? "passed" : "FAILED")}`,
     );
-    if (named.length === 0) failed ||= !sees;
+    if (models.includes(id)) failed ||= !sees;
   }
   const send = signedFetch({ endpoint, tenantId: found.tenantId, tokens });
   for (const model of models) {
     try {
       const round = await toolRound(send, model);
       console.log(
-        `${model}: tool call ${round.called ? round.arguments : "none"}, replay ${round.replayed ? "ok: " + JSON.stringify(round.answer) : "n/a"} in ${round.ms} ms`,
+        `${model}: simulated scroll, replay ${round.replayed ? "ok" : "FAILED"} in ${round.ms} ms`,
       );
-      failed ||= !round.called || !round.replayed;
+      failed ||= !round.replayed;
     } catch (error) {
       failed = true;
-      console.log(`${model}: ${error.message}`);
+      console.log(
+        `${model}: ${error instanceof SyntaxError ? "Invalid tool arguments." : error.message}`,
+      );
     }
   }
   process.exitCode = failed ? 1 : 0;

@@ -11,19 +11,19 @@ const foundryService = {
       connection: "foundry",
       id: "gpt-6.2-sol",
       name: "GPT-6.2 Sol",
-      detail: "Sees your screen well, and answers quickly.",
+      detail: "For everyday tasks on your screen.",
     },
     {
       connection: "foundry",
       id: "gpt-6.3-astra",
       name: "GPT-6.3 Astra",
-      detail: "The most capable. Slower, and costs the most.",
+      detail: "For tasks that need more planning.",
     },
     {
       connection: "foundry",
       id: "gpt-6-luna",
       name: "GPT-6 Luna",
-      detail: "The quickest and cheapest. Can misplace small things.",
+      detail: "For simple requests and short answers.",
     },
   ],
 };

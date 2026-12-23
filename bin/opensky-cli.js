@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-const { main } = require("../app/headless/cli");
-
-// Exit explicitly: a provider process or socket may outlive the last request.
-main().then((code) => process.stdout.write("", () => process.exit(code)));
+// tomputer: the upstream CLI has its own provider selection outside Electron.
+console.error(
+  "Use Tomputer on Windows with Microsoft Foundry. The upstream CLI is disabled.",
+);
+process.exitCode = 1;

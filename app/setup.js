@@ -43,7 +43,7 @@ const heights = {
 };
 const path = () => [
   "welcome",
-  "mic",
+  ...(prefs.hears === "off" ? [] : ["mic"]), // tomputer: typing only
   "ai",
   ...(prefs.platform === "win32" ? [] : ["access"]),
   "shortcut",
@@ -129,6 +129,9 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let start;
 function go(next, problem = "") {
+  // tomputer: old shortcuts and resumed steps must not open other providers.
+  if (prefs.hears === "off" && (next === "mic" || Object.hasOwn(place, next)))
+    next = "ai";
   token++;
   trouble = problem;
   step = next;
@@ -1174,7 +1177,7 @@ const screens = {
                 ? tr("Voice through {service}", { service })
                 : tr("Voice on {computer}", { computer: here() }),
             )
-          : off(tr("Voice is off."), "mic"),
+          : prefs.hears !== "off" && off(tr("Voice is off."), "mic"), // tomputer
         prefs.configured ? on(service) : off(tr("No AI yet."), "ai"),
         prefs.platform !== "win32" &&
           (seen
@@ -1212,6 +1215,7 @@ async function demo(text, canvas, mark, stop) {
   wave = new Wave(canvas);
   const ridge = wave;
   const set = (state) => {
+    if (prefs.hears === "off" && state === "talk") state = "typing"; // tomputer
     canvas.hidden = state !== "talk";
     mark.hidden = state === "talk";
     stop.hidden = state !== "work";
@@ -1460,17 +1464,23 @@ window.addEventListener("focus", async () => {
   if (step === "access" && JSON.stringify(prefs.permissions) !== before)
     go("access", trouble);
 });
-Promise.all([sky.invoke("settings"), sky.invoke("setup", "begin")]).then(
-  ([saved, wanted]) => {
-    prefs = saved;
-    setPlatform(prefs.platform);
-    setUiLanguage(prefs.locale);
-    single =
-      prefs.onboarded &&
-      !!wanted.step &&
-      !["welcome", "mic"].includes(wanted.step);
-    start = wanted.step;
-    const first = wanted.step || "welcome";
-    go(screens[first] ? first : "welcome");
-  },
-);
+// tomputer: wait for the Foundry overlay even when both IPC calls are fast.
+if (document.readyState === "loading")
+  document.addEventListener("DOMContentLoaded", beginSetup, { once: true });
+else beginSetup();
+async function beginSetup() {
+  const [saved, wanted] = await Promise.all([
+    sky.invoke("settings"),
+    sky.invoke("setup", "begin"),
+  ]);
+  prefs = saved;
+  setPlatform(prefs.platform);
+  setUiLanguage(prefs.locale);
+  single =
+    prefs.onboarded &&
+    !!wanted.step &&
+    !["welcome", "mic"].includes(wanted.step);
+  start = wanted.step;
+  const first = wanted.step || "welcome";
+  go(screens[first] ? first : "welcome");
+}
