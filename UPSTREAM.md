@@ -84,6 +84,7 @@ These are done from fork files, so upstream can change the code underneath. `hoo
 
 - **Smoke coverage.** Upstream's `npm run smoke` stops at "Choose your AI", which the fork replaces, so it no longer reaches the bar, approvals and review checks that follow. CI and the sync procedure run `scripts/tomputer/smoke.js` for the fork's screens instead. Getting the rest of upstream's smoke back needs a fork version of `scripts/smoke-setup.js` or a test-only way to skip the Foundry screen.
 - **Other CI steps not yet run on the fork.** `npm run bench:desktop:window`, `smoke:browser`, `bench:scroll`, `test:whisper`, `test:llama` and `npm run pack` still run as upstream's. They haven't been tried with the fork.
+- **The installer.** `node scripts/tomputer/dist.js` builds the app, passes upstream's package check (`scripts/verify-package.js`) and writes `dist/Tomputer-<version>-win-x64.zip`. On the development PC, electron-builder 26.18.1's NSIS step then fails with `unterminated string parsing line at <command line>:42`, with upstream's own configuration too, so the `Setup.exe` hasn't been built yet.
 - `.github/dependabot.yml` (monthly npm and Actions updates) can open pull requests that later conflict with upstream's own updates. Consider turning it off and taking dependency updates only from upstream.
 - `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/verify-downloads.yml` and `linux-downloads.yml` (manual) still describe or check upstream Opensky's releases.
 - `README.md` below the notice describes Opensky.

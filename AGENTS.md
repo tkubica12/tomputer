@@ -30,7 +30,7 @@ Upstream's contributor process does not apply here: there is no announcement ste
 
 ## Windows only
 
-- Build and package only Windows x64: `node scripts/tomputer/dist.js` (installer and zip) or `node scripts/tomputer/dist.js --dir`. The packaged app is called Tomputer, keeps its settings in `%APPDATA%\Tomputer` and never offers upstream Opensky updates.
+- Build and package only Windows x64: `node scripts/tomputer/dist.js` (installer and zip) or `node scripts/tomputer/dist.js --dir`. Add `--skip-servers` to reuse the speech, vision and screen helpers already built in `vendor/`. The packaged app is called Tomputer, keeps its settings in `%APPDATA%\Tomputer` and never offers upstream Opensky updates.
 - CI runs on `windows-latest` only. Don't add macOS or Linux jobs, packaging or features. Leave upstream's macOS and Linux code untouched rather than deleting it.
 
 ## Microsoft Foundry with Entra ID only
