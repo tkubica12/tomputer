@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("sky", {
         "onDevice",
         "permissions",
         "inspectServer",
+        "foundry", // tomputer: Microsoft Foundry sign-in and checks
         "getKey",
         "startAtLogin",
         "setup",

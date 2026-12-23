@@ -168,6 +168,8 @@ const {
 const { idleSince } = require("./idle");
 const { x11Idle } = require("./x11-idle");
 const { language, translate } = require("./i18n");
+// tomputer: Microsoft Foundry with Entra ID. Hooks are listed in UPSTREAM.md.
+const tomputer = require("./tomputer/main");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
@@ -1146,6 +1148,8 @@ handle("connect", async (choice) => {
     });
   return settings();
 });
+// tomputer: setup's Foundry screen signs in and tests deployments here.
+tomputer.install({ handle, config: () => config, write });
 handle("forgetKey", () => {
   const slot = slots[provider()];
   if (!slot) return settings();
@@ -3088,6 +3092,7 @@ function connect() {
     vercel: Vercel,
     deepseek: DeepSeek,
     custom: CustomGateway,
+    foundry: tomputer.Foundry, // tomputer
   }[mode];
   let settled;
   // Only when a request is on its way. While somebody is still talking, the

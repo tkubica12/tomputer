@@ -30,6 +30,8 @@ concurrency:
 jobs:
   native:
     name: Native speech and vision · windows-11-arm
+    # tomputer: Windows x64 only. This runs in upstream Opensky alone.
+    if: github.repository == 'saadkamal/opensky'
     runs-on: windows-11-arm
     timeout-minutes: 40
     steps:

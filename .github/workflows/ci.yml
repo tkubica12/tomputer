@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        # tomputer: Windows only. Upstream also runs ubuntu-22.04 and macos-latest.
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +64,8 @@ jobs:
             xvfb-run -a -s "-screen 0 1648x1030x24 -nolisten tcp" node --test test/gnome.test.js
       - name: Exercise Electron on the native desktop
         if: runner.os != 'Linux'
-        run: npm run smoke
+        # tomputer: upstream's smoke stops at "Choose your AI", which the fork replaces. UPSTREAM.md explains.
+        run: node scripts/start.js scripts/tomputer/smoke.js
       - name: Verify Windows arrows, typing and focus in local Chromium windows
         if: >-
           runner.os == 'Windows' && runner.arch == 'X64' &&

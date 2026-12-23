@@ -1,3 +1,5 @@
+> **tomputer** is a personal, Windows-only fork of Opensky that uses only Microsoft Foundry with Microsoft Entra ID. Start with [AGENTS.md](AGENTS.md), [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md) and [UPSTREAM.md](UPSTREAM.md). Everything below is upstream Opensky's README.
+
 <p align="center">
   <a href="https://saadkamal.github.io/opensky/"><img src="docs/social.png" width="600" alt="Opensky — Your computer, by voice. Open source. Use your ChatGPT plan, your own key or local AI."></a>
 </p>

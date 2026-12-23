@@ -1,0 +1,71 @@
+// tomputer keeps its code in app/tomputer and reaches into upstream files
+// through a few marked hooks. These checks fail loudly when an upstream
+// merge moves something a hook relies on. UPSTREAM.md lists every hook.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const read = (file) => readFileSync(join(__dirname, "../../app", file), "utf8");
+const scripts = (html) =>
+  [...read(html).matchAll(/<script src="([^"]+)"><\/script>/g)].map(
+    ([, src]) => src,
+  );
+const after = (list, first, second) => {
+  assert(list.includes(first), first + " is missing");
+  assert(list.includes(second), second + " is missing");
+  assert(
+    list.indexOf(first) < list.indexOf(second),
+    second + " must load after " + first,
+  );
+};
+
+test("windows load the fork's scripts right after the upstream ones", () => {
+  const setup = scripts("setup.html");
+  after(setup, "ai.js", "tomputer/catalog.js");
+  after(setup, "tomputer/catalog.js", "ui.js");
+  after(setup, "setup.js", "tomputer/setup.js");
+  const bar = scripts("bar.html");
+  after(bar, "ai.js", "tomputer/catalog.js");
+  after(bar, "settings.js", "tomputer/settings.js");
+});
+
+test("upstream names the renderer overlays rely on still exist", () => {
+  const ai = read("ai.js");
+  assert.match(ai, /^const services = \[/m);
+  assert.match(ai, /^const known = \[/m);
+  const ui = read("ui.js");
+  for (const name of ["h", "choices", "safe", "reason", "opens", "tip"])
+    assert.match(ui, new RegExp(`^(?:const|function) ${name}\\b`, "m"), name);
+  const setup = read("setup.js");
+  assert.match(setup, /^const screens = \{\n {2}welcome\(\) \{/m);
+  assert.match(setup, /^ {2}ai\(\) \{/m);
+  for (const name of ["copy", "link", "primary", "foot", "show", "after"])
+    assert.match(
+      setup,
+      new RegExp(`^(?:const|function) ${name}\\b`, "m"),
+      name,
+    );
+  assert.match(setup, /^let prefs,\n {2}step = "welcome"/m);
+  assert.match(setup, /^ {2}token = 0,$/m);
+  const settings = read("settings.js");
+  assert.match(settings, /^function aiStatus\(\) \{/m);
+  assert.match(settings, /^const pages = \{/m);
+  assert.match(settings, /^ {2}switch\(\) \{/m);
+  assert.match(settings, /^const quietly = /m);
+});
+
+test("the main process and preload keep their marked hooks", () => {
+  const main = read("main.js");
+  assert.match(main, /^const tomputer = require\("\.\/tomputer\/main"\);$/m);
+  assert.match(main, /^ {4}foundry: tomputer\.Foundry, \/\/ tomputer$/m);
+  assert.match(
+    main,
+    /^tomputer\.install\(\{ handle, config: \(\) => config, write \}\);$/m,
+  );
+  assert.match(main, /^function handle\(name, fn\) \{/m);
+  assert.match(main, /^function write\(next\) \{/m);
+  assert.match(read("setup-preload.js"), /"foundry", \/\/ tomputer/);
+  // Setup opens on the step the Foundry screen replaces.
+  assert.match(read("setup-window.js"), /^ {2}"ai",$/m);
+});
