@@ -368,6 +368,33 @@ test("Stop while signing in opens no socket; transport and service errors are no
   assert.doesNotMatch(errors[0], /synthetic/);
 });
 
+test("Realtime handles a Foundry 403 without interpreting an OpenAI key error", () => {
+  const errors = [];
+  const client = new FoundryRealtime(
+    null,
+    { ...options, error: (message) => errors.push(message) },
+    Socket,
+  );
+  client.ws = new Socket();
+  client.listen();
+  let drained = false;
+  client.ws.emit(
+    "unexpected-response",
+    {},
+    {
+      statusCode: 403,
+      resume() {
+        drained = true;
+      },
+    },
+  );
+  assert.ok(drained);
+  assert.equal(client.ws.readyState, 3);
+  assert.deepEqual(errors, [
+    "Foundry Realtime refused the connection. Check deployment and access.",
+  ]);
+});
+
 test("Realtime posts audio only to this resource, and plays only a completed current response", async () => {
   const played = [],
     replies = [];

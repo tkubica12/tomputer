@@ -7,8 +7,8 @@ tomputer is a thin fork of [saadkamal/opensky](https://github.com/saadkamal/open
 | | |
 | --- | --- |
 | Upstream | `https://github.com/saadkamal/opensky.git`, branch `main` |
-| Last merged upstream commit | `97a7d1546070ab07b2663bea89b446e06c5286ef` (Opensky 0.9.19, "Merge pull request #1029 from saadkamal/t3/release-0.9.19") |
-| Merged on | 2026-12-28, in merge commit "Merge upstream opensky main (97a7d15)" on branch `sync/upstream-2026-12-28`, for review. The fork base was `74d5ffc` (0.9.11), merged on 2026-12-23. |
+| Last merged upstream commit | `84ee4f2b6bd3c631559d2ec45c95e89c88c0cf6a` (Opensky main after 0.9.19, #1034) |
+| Merged on | 2026-12-28, in merge commits "Merge upstream opensky main (97a7d15)" and "Merge upstream opensky main (84ee4f2)" on `sync/upstream-2026-12-28`, for review. The fork base was `74d5ffc` (0.9.11), merged on 2026-12-23. |
 | How | `git merge --allow-unrelated-histories upstream/main` into tomputer's first commit (LICENSE only). Upstream's full history is in ours, so later merges are ordinary `git merge upstream/main`. |
 
 Set up the remote once per clone. Fetch only `main` and no tags, so upstream's release tags (`v0.9.11`, …) never mix with ours:
@@ -54,14 +54,14 @@ New files that upstream doesn't have. They never conflict.
 
 ### Upstream files we changed
 
-Look for `tomputer` markers and compare against the recorded base with `git diff --name-status 97a7d15 HEAD`. Keep new fork behavior in the overlay, not the upstream implementations.
+Look for `tomputer` markers and compare against the recorded base with `git diff --name-status 84ee4f2 HEAD`. Keep new fork behavior in the overlay, not the upstream implementations.
 
 | File | Change | Why | On conflict |
 | --- | --- | --- | --- |
 | `LICENSE` | Added `Copyright (c) 2026 Tomáš Kubica (tomputer modifications)` under Saad Kamal's line | MIT requires keeping upstream's notice; ours is added | Keep upstream's text and both copyright lines |
 | `app/main.js` | Main module, Foundry client map entry and IPC registration. Delegate environment, provider, configured state, models, deployments, preferences, media policy and connection selection. Scope manual voice to the bar, Czech Stop to final transcripts and spoken output to accepted replies. Gate legacy speech, local servers and key metadata. | Keys, stale preferences and legacy IPC must never activate other AI or audio. Confirm resource and model together. | Retain policy at each entry point. Keep frame, Stop, review, mic and capture checks, no cloud approval. Take upstream's certificate, proxy and timeout setup, but keep `connect(listening)`, the Foundry `provider()` and the `onDevice` gate. Exercise with fork smoke. |
 | `app/chat-completions.js` | Optional final-only transcript and accepted reply hooks; `screenCheck` after the first bound `View.read`. The reply hook passes upstream's `reasoning_content` to `remember`. | Reuse the guarded loop without sending partial clips; allow a read-only Decision answer instead of chat | Keep first-view and cancellation checks. No tools or automatic fallback from Decision. Speak only accepted replies. Take upstream's correction loop and route only its final `answer` through `reply`. |
-| `app/realtime.js` | Defer socket creation, share event listeners and handle Foundry refusals | Authenticate in main before opening WSS, without rewriting the tool loop | Preserve generations, complete response validation, cancellation and screen binding |
+| `app/realtime.js` | Defer socket creation, share event listeners and handle Foundry refusals | Authenticate in main before opening WSS, without rewriting the tool loop | Handle Foundry refusals before parsing OpenAI key errors, including 403. Preserve generations, complete response validation, cancellation and screen binding. |
 | `app/bar.js` | Stop playback on reset and suppress mic blocks during playback and review | Do not hear a reply as a new instruction | Keep the 5-second watchdog running |
 | `app/setup.js` | Skip mic, redirect dormant steps, omit voice indicators, start after renderer overlays load | No voice onboarding or legacy services, even on resume | Check navigation in both directions and first paint |
 | `app/settings.js` | Filter the model list by `prefs.deployments` | Only show models that passed the last saved check | Preserve the filter and enforce it independently in main |
@@ -117,6 +117,8 @@ Newest first. One line per upstream change that mattered, with the upstream comm
 
 | Date | Upstream | Decision | Notes |
 | --- | --- | --- | --- |
+| 2026-12-28 | Node 22 test lifetime (#1034, `84ee4f2`) | Adopted | Test-only timer for the simulated Whisper timeout. No local speech runtime. |
+| 2026-12-28 | Region-specific OpenAI API key errors (#1035, `220195f`) | Adapted | Conflict in `app/realtime.js`: keep the new parser for upstream clients only. Foundry uses its own Entra refusals in chat and Realtime, not API keys or provider switching. |
 | 2026-12-28 | Everything up to `97a7d15` (0.9.12–0.9.19, #665–#1029) | Adopted | Merge on `sync/upstream-2026-12-28`, for review. Conflicts in `app/main.js`, `app/chat-completions.js`, `app/setup.js`, `bin/opensky-cli.js`, `scripts/verify-package.js` and `test/typed-command.test.js`, resolved by the table above. |
 | 2026-12-28 | System certificates (#665) and system proxy (`app/proxy.js`, 0.9.13 #711) | Adopted | Foundry `fetch` in main now also trusts Windows' certificate store and follows the system proxy, like a browser. A company proxy that inspects TLS with a root it installed can then read Foundry traffic, including Entra tokens and screenshots (upstream SECURITY.md "Secure connections"). The Azure CLI broker is unchanged. Realtime: see open items. |
 | 2026-12-28 | Windows: screen pictures when Windows 11 26H2 refuses live video (#814), an app's rights before every input (#968), busy apps and one-window clicks (#811), keys for signs on every keyboard (#994), administrator apps (#827), helper details (#974) and other Windows input fixes | Adopted | Windows x64 behavior. The controls helper is rebuilt by `npm run pack` and `npm run dist`. |
