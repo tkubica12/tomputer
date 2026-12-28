@@ -258,7 +258,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
         state.asked = true;
         if (state.answer === "keys") onShortcut();
         state.onAnswer?.();
-        return true;
+        return state.answer !== "cancel";
       },
     },
     "node:timers/promises": { setTimeout: pass },
@@ -1487,7 +1487,7 @@ test("a model click without coordinates reviews the original physical cursor bef
     };
     await desk.api.act([{ action }]);
     const { step, hand } = desk.proposal;
-    assert.equal(hand, false); // The question shows a picture, so “Allow” is enough.
+    assert.equal(hand, true); // tomputer: unreadable clicks need a hand.
     assert.equal(step.x, 1000 / 2560);
     assert.equal(step.y, 1000 / 1440);
     assert.deepEqual(desk.sent, [{ x: 1, y: 1 }]);
@@ -1534,6 +1534,50 @@ test("a Windows control label points at the same pixel that UI Automation checks
   };
   assert(await desk.api.point("point to the Go button"));
   assert.deepEqual(shown, { x: 2022, y: 14 });
+});
+
+test("tomputer: accepting cookies waits for local consent even if the model says none", async (t) => {
+  for (const answer of ["cancel", "allow"]) {
+    const desk = working(t);
+    desk.api.asks = "matters";
+    desk.answer = answer;
+    desk.focused = () => ({ window: "editor", frame: null });
+    desk.snapshot = () => ({
+      window: "editor",
+      controls: [
+        {
+          id: "cookies",
+          role: "button",
+          name: "Allow all cookies",
+          x: 490,
+          y: 490,
+          width: 20,
+          height: 20,
+        },
+      ],
+    });
+    desk.matches = () => true;
+    let presses = 0;
+    desk.press = () => {
+      presses++;
+      desk.frame++;
+      return true;
+    };
+    desk.onAnswer = () => {
+      assert.equal(presses, 0);
+      assert.deepEqual(desk.sent, []);
+    };
+    desk.api.reads();
+    desk.api.cancel();
+    const result = desk.api.bound([{ ...click, effect: "none" }]);
+    if (answer === "cancel") await assert.rejects(result, /Action cancelled/);
+    else await result;
+    assert.equal(desk.proposal.kind, "agree");
+    assert.equal(desk.proposal.item.name, "Allow all cookies");
+    assert.equal(desk.proposal.hand, true);
+    assert.equal(presses, answer === "allow" ? 1 : 0);
+    assert.deepEqual(desk.sent, []);
+  }
 });
 
 test("a press by the app itself counts when only the rest of the window changes", async (t) => {

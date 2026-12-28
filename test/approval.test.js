@@ -149,11 +149,9 @@ test("everyday buttons ask in every language, not only in English", () => {
       for (const written of [name, name.normalize("NFD")])
         assert.equal(cost(click("none"), { item: item(written) }), kind, name);
   // Words that also mean something harmless.
-  const harmless = `Papierkorb · Nach oben bewegen · Alle Cookies zulassen
-    Auswahl erlauben · Alle erlauben · Kaufdatum · Déplacer vers le haut
-    Autoriser tous les cookies · Mover hacia arriba · Mover para baixo
-    Permitir todas las cookies · Adicionar ao carrinho · Sposta in basso
-    Per abbonati · Consenti tutti · Te koop · Deel 2 · Stuur door · Alles toestaan
+  const harmless = `Papierkorb · Nach oben bewegen · Kaufdatum · Déplacer vers le haut
+    Mover hacia arriba · Mover para baixo · Adicionar ao carrinho · Sposta in basso
+    Per abbonati · Te koop · Deel 2 · Stuur door
     В корзину · Подписаться · Убрать в Dock · Установить время · Przenieś w górę
     Do koszyka · Prześlij dalej · ロック解除 · 최대치 · 구입목록 · 구독 취소
     共享图库 · 订阅者 · 已邀请 · 显示替换 · التنقل · الاشتراكات · बदलें`;
@@ -185,7 +183,7 @@ test("saving, looking at orders and refusing cookies don’t ask", () => {
     ההזמנות שלי · היסטוריית הזמנות · סל הקניות · הוספה לסל · המשך בקניות
     יום שלם · התחלת תקופת ניסיון ללא תשלום · קנה מידה · לא מסכים/ה
     החלף משתמש · החלף שפה · החלף את המצלמה · החלפת חלון · הזמן שנותר · הפעלה ללא שמירה
-    אשר הכל · קבל הכל · אשר את כל העוגיות · רכוש משותף · חתימה · חתום על ידי · הרשמה
+    רכוש משותף · חתימה · חתום על ידי · הרשמה
     מזג אוויר · מזג האוויר בבית · מיזוג אוויר · לא למזג`;
   for (const name of names.split(/ · |\n\s*/))
     assert.equal(cost(click("none"), { item: item(name) }), null, name);
@@ -198,7 +196,7 @@ test("the name of a file or a message in a list is not a command", () => {
     for (const effect of ["none", "send", "delete", undefined]) {
       const kind = cost(click(effect), { item: entry });
       assert.equal(kind, cost(click(effect), {}));
-      assert.equal(needsHand(click(effect), kind), effect === "delete");
+      assert.equal(needsHand(click(effect), kind, entry), true);
     }
     assert.equal(cost(click("none"), { item: entry }), null);
   }
@@ -289,18 +287,33 @@ test("a model can add a question but never remove one", () => {
   assert.equal(cost(click("made up"), { item: item("Continue") }), null);
 });
 
-test("answering a cookie notice isn’t accepting terms", () => {
+test("tomputer: cookie acceptance asks even when the model declares no effect", () => {
   for (const name of [
     "Accept All",
     "Accept cookies",
+    "Accept all cookies",
     "Allow all cookies",
     "Allow Cookies",
+    "Přijmout vše",
+    "Povolit všechny cookies",
+    "Alle Cookies zulassen",
+    "Auswahl erlauben",
+    "Alle erlauben",
+    "Autoriser tous les cookies",
+    "Permitir todas las cookies",
+    "Consenti tutti",
+    "Alles toestaan",
     "允许所有 Cookie",
     "모든 쿠키 허용",
     "クッキーを許可",
     "אפשר את כל קובצי ה-Cookie",
     "לאפשר עוגיות",
+    "אשר הכל",
+    "קבל הכל",
+    "אשר את כל העוגיות",
   ])
+    assert.equal(cost(click("none"), { item: item(name) }), "agree", name);
+  for (const name of ["Reject all", "Refuse cookies", "Cookie settings"])
     assert.equal(cost(click("none"), { item: item(name) }), null, name);
   // The word alone excuses nothing else.
   for (const [name, kind] of [
@@ -314,13 +327,10 @@ test("answering a cookie notice isn’t accepting terms", () => {
   ])
     assert.equal(cost(click("none"), { item: item(name) }), kind, name);
   // An AI can still add a question.
-  assert.equal(
-    cost(click("agree"), { item: item("Allow all cookies") }),
-    "agree",
-  );
+  assert.equal(cost(click("agree"), { item: item("Continue") }), "agree");
   const { tool } = require("../app/commands");
   const { effect } = tool.parameters.properties.steps.items.properties;
-  assert.match(effect.description, /Accepting cookies is none, not agree\./);
+  assert.match(effect.description, /agree: [^.]*cookies/);
 });
 
 test("the AI hears what every effect means, and what has none", () => {
@@ -480,17 +490,17 @@ test("keys that delete files ask on each system", () => {
     assert.equal(cost(press("delete"), { app, platform }), kind, platform);
 });
 
-test("paying, deleting, commands and unfamiliar keys need a hand", () => {
-  for (const kind of ["pay", "delete", "run"])
+test("paying, deleting, consent, commands and unfamiliar keys need a hand", () => {
+  for (const kind of ["pay", "delete", "run", "agree"])
     for (const step of [click(kind), press("enter", kind)])
-      assert(needsHand(step, kind), kind);
+      assert(needsHand(step, kind, item("Continue")), kind);
   assert(needsHand(press("primary+shift+k"), "unknown"));
-  for (const kind of ["send", "move", "agree", null])
-    assert(!needsHand(click(), kind), kind);
+  for (const kind of ["send", "move", null])
+    assert(!needsHand(click(), kind, item("Continue")), kind);
   assert(!needsHand({ action: "record" }, "record"));
 });
 
-test("“Accept All” that Opensky can’t read can be allowed by voice", () => {
+test("tomputer: an unreadable button cannot be allowed by voice", () => {
   const ask = (step, options) => {
     const kind = cost(step, {});
     const hand = needsHand(step, kind);
@@ -503,11 +513,11 @@ test("“Accept All” that Opensky can’t read can be allowed by voice", () =>
   const accept = ask(click("agree"), { voice: true });
   assert.equal(accept.title, "Click here?");
   assert.match(accept.details, /Check the picture first/);
-  assert(accept.spoken);
-  assert.equal(accept.how, "Say “Allow” or “Cancel”");
-  assert.equal(ask(click("agree")).how, "⌘ ⇧ Return allows. Esc cancels.");
+  assert(!accept.spoken);
+  assert.match(accept.how, /Voice can’t approve this/);
+  assert.match(ask(click("agree")).how, /⌘ ⇧ Return/);
   // What the AI says about money and files still counts without a name.
-  for (const effect of ["pay", "delete", "run"]) {
+  for (const effect of ["pay", "delete", "run", "none", "send", undefined]) {
     const { spoken, how } = ask(click(effect), { voice: true });
     assert(!spoken, effect);
     assert.match(how, /Voice can’t approve this/);

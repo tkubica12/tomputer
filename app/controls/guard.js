@@ -841,7 +841,7 @@ class Guard {
         kind,
         app,
         words,
-        hand: needsHand(step, kind),
+        hand: needsHand(step, kind, item), // tomputer: keep unreadable clicks manual.
       };
       const answer = await this.approve(proposal);
       if (!answer) throw Error("Action cancelled");

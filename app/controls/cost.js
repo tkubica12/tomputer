@@ -219,6 +219,12 @@ const latin = {
   ],
   agree: [
     "allow",
+    // tomputer: a cookie banner cannot waive review, even for effect: none.
+    "^accept$|accept (?:all|(?:.* )?cookies?)",
+    "^(?:přijmout|povolit)(?:$| (?:vše|všechny|(?:.* )?cookies?))|^souhlasím$",
+    "^(?:alle(?: cookies)?|auswahl) (?:erlauben|zulassen)$",
+    "^(?:autoriser|permitir) (?:.* )?cookies?|^consenti tutti|^alles toestaan",
+    "^קבל (?:את )?הכו?ל",
     "authori[sz]e",
     "approve",
     "grant",
@@ -228,7 +234,7 @@ const latin = {
     // In English it’s an app’s name. In Russian it also means “set”.
     "^installer(?: (?:maintenant|l(?:a|es?) .*|et .*))?$",
     "^установить(?: (?:сейчас|обновлени[ея]|и .*))?$",
-    // On their own or for a permission. “Allow all” is for cookies.
+    // On their own or for a permission.
     "^(?:(?:einmal|immer|zugriff) )?(?:erlauben|zulassen)$|autorisieren",
     "^(?:toujours )?autoriser(?: (?:une fois|toujours|l[’']accès))?$",
     "^permitir(?: (?:una vez|uma vez|siempre|sempre|(?:el |o )?(?:acceso|acesso)))?$|autorizar",
@@ -244,8 +250,8 @@ const latin = {
     "^התקן$|התקן (?:עכשיו|כעת|את|עדכו(?:ן|נים))|התקינ[וי]|להתקין|התקנ[הת]",
     "אפשר[וי]?|לאפשר|הרשאה קבועה|הרשאת גישה",
     "(?<!לא )מסכי(?:ם|מה|מים)|אני מאשרת?",
-    // Later in a sentence it means “which”. “Accept all” is for cookies.
-    "^אשר[וי]?(?! (?:את )?הכו?ל)",
+    // Later in a sentence it means “which”.
+    "^אשר[וי]?",
     "^(?:חתום|חתמ[וי]|לחתום)(?: (?:עכשיו|כעת|כאן))?$",
     "^(?:חתום|חתמ[וי]|לחתום|חתימה) על(?! ידי)",
     // Not the weather or the air conditioning.
@@ -288,9 +294,6 @@ const harmless = RegExp(
     ")",
   "i",
 );
-// “Allow all cookies” gives a website nothing that another click can't take back.
-const cookies =
-  /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可|(?:אפשר|אשר).*(?:cookie|עוגיות|קוקיז)/i;
 function named(written) {
   // An app can send “ö” as two characters, a space that doesn’t break the line,
   // or marks that nobody sees.
@@ -304,8 +307,7 @@ function named(written) {
     .trim();
   if (!name || harmless.test(name)) return null;
   for (const [kind, pattern] of patterns)
-    if (pattern.test(name) || unspaced[kind]?.test(name))
-      return kind === "agree" && cookies.test(name) ? null : kind;
+    if (pattern.test(name) || unspaced[kind]?.test(name)) return kind;
   return null;
 }
 
@@ -425,13 +427,11 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
   );
 }
 
-// A video playing on this computer could say “Allow”. Money, deletion and
-// terminal commands need a hand, and so do keys nobody knows. For a click that
-// nobody can name, the question shows a picture, and the voice is enough.
-function needsHand(step, kind) {
+// tomputer: a recording saying “Allow” cannot consent or approve an unreadable target.
+function needsHand(step, kind, item) {
   return (
-    ["pay", "delete", "run"].includes(kind) ||
-    (kind === "unknown" && !step.action.includes("click"))
+    ["pay", "delete", "run", "agree", "unknown"].includes(kind) ||
+    (step.action.includes("click") && !command(item))
   );
 }
 module.exports = { cost, effects, named, needsHand, terminals };
