@@ -1,7 +1,7 @@
 {
   "name": "opensky",
   "productName": "Opensky",
-  "version": "0.9.11",
+  "version": "0.9.19",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "Saad Kamal and Opensky contributors",
@@ -13,12 +13,14 @@
     "pack": "node scripts/tomputer/dist.js --dir --config.appId=cz.tkubica.tomputer.dev",
     "dist": "node scripts/tomputer/dist.js",
     "servers": "node scripts/whisper.js && node scripts/llama.js && node scripts/windows-helper.js",
+    "servers:arm64": "node scripts/whisper.js --arm64 && node scripts/llama.js --arm64",
     "whisper": "node scripts/whisper.js",
     "test:whisper": "node scripts/check-whisper.js",
     "test:llama": "node scripts/check-llama.js",
     "bench:desktop": "node scripts/desktop-bench.js",
     "bench:desktop:window": "node scripts/run-window.js desktop-bench-window",
     "bench:scroll": "node scripts/run-window.js check-scroll-pictures",
+    "bench:voice": "node scripts/bench-voice.js",
     "smoke:browser": "node scripts/run-window.js browser-smoke",
     "smoke": "node scripts/start.js scripts/tomputer/smoke.js",
     "smoke:upstream": "node scripts/start.js scripts/smoke.js",
@@ -63,7 +65,7 @@
           "to": "whisper",
           "filter": [
             "whisper-server",
-            "ggml-base-q5_1.bin",
+            "ggml-model.bin",
             "LICENSE"
           ]
         },
@@ -105,6 +107,7 @@
           "filter": [
             "whisper-server.exe",
             "whisper-server-compat.exe",
+            "whisper-server-arm64.exe",
             "ggml-base-q5_1.bin",
             "LICENSE"
           ]
@@ -114,6 +117,7 @@
           "to": "llama",
           "filter": [
             "llama-server.exe",
+            "llama-server-arm64.exe",
             "LICENSE"
           ]
         },
@@ -149,7 +153,8 @@
     "afterPack": "./scripts/verify-package.js",
     "linux": {
       "asarUnpack": [
-        "app/gnome-portal.py"
+        "app/gnome-portal.py",
+        "app/pipewire.py"
       ],
       "target": [
         "AppImage",

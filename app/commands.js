@@ -1,4 +1,9 @@
-const { quickCommand, withoutTrailingPunctuation } = require("./languages");
+const {
+  quickCommand,
+  spoken,
+  withoutCommandPrefix,
+  withoutTrailingPunctuation,
+} = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
@@ -15,6 +20,7 @@ const programs = {
   spotify: ["Spotify", "spotify:"],
   chrome: ["Google Chrome"],
   slack: ["Slack", "slack:"],
+  discord: ["Discord", "discord:"],
   textedit: ["TextEdit", "notepad.exe"],
   notepad: ["TextEdit", "notepad.exe"],
 };
@@ -52,7 +58,7 @@ function appName(text) {
 }
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
-  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app.";
+  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
 const shortcutHint =
   "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
 
@@ -130,19 +136,6 @@ function normalizeShortcut(value) {
     .join("+");
 }
 
-// Workflows also accept these prefixes but their values are case-sensitive.
-function withoutCommandPrefix(input) {
-  return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
-    .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
-    .replace(/^please,?\s+/i, "");
-}
-function spoken(input) {
-  const text = withoutTrailingPunctuation(input.trim().toLowerCase())
-    .trim()
-    .replace(/\s+/g, " ");
-  return withoutCommandPrefix(text).replace(/,? please$/, "");
-}
 function cleanTranscript(input, language) {
   const line = input.trim();
   // A literal period can be the key in an otherwise complete shortcut.
@@ -184,8 +177,12 @@ function local(input, language, platform = process.platform) {
   const open =
     /^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(text);
   if (open) {
-    const name = appName(open[1]);
     const kind = open[2];
+    // Whisper sometimes drops the final s in “my Downloads folder”.
+    const name =
+      kind === "folder" && open[1] === "download"
+        ? "downloads"
+        : appName(open[1]);
     if (
       (kind !== "app" && folders.includes(name)) ||
       (kind !== "folder" &&
@@ -208,18 +205,27 @@ function local(input, language, platform = process.platform) {
     if (!chord) continue;
     // Speech often omits the plus signs. Only split leading modifiers,
     // leaving names like "page down" and the model's grammar intact.
-    let press = normalizeShortcut(chord[1]);
-    if (!press.includes("+") && press.includes(" ")) {
-      const words = press.split(" ");
-      const modifiers = [];
-      while (modifiers.length < 4 && words.length > 1) {
-        const key = normalizeShortcut(words[0]);
-        if (!/^(primary|ctrl|alt|shift|meta)$/.test(key)) break;
-        modifiers.push(key);
-        words.shift();
-      }
-      press = [...modifiers, normalizeShortcut(words.join(" "))].join("+");
-    }
+    // A hyphen between words joins them, as in "Ctrl-C" or "Page-Down".
+    let press = normalizeShortcut(
+      chord[1].replace(/([a-z])-(?=[a-z0-9])/gi, "$1 "),
+    );
+    // Whisper can write just one plus in “Command Shift + P”. Preserve
+    // every explicit separator, including the empty keys in “Ctrl ++ P”.
+    if (press.includes(" "))
+      press = press
+        .split("+")
+        .map((part) => {
+          const words = part.split(" ");
+          const modifiers = [];
+          while (modifiers.length < 4 && words.length > 1) {
+            const key = normalizeShortcut(words[0]);
+            if (!/^(primary|ctrl|alt|shift|meta)$/.test(key)) break;
+            modifiers.push(key);
+            words.shift();
+          }
+          return [...modifiers, normalizeShortcut(words.join(" "))].join("+");
+        })
+        .join("+");
     if (chordOnly.test(press)) return { action: "press", text: press };
   }
   if (text === "click") return { action: "click" };
@@ -255,7 +261,7 @@ class LocalCommands {
     return step;
   }
   // The same answer, without using up the follow-up.
-  peek(input, language = "auto") {
+  peek(input, language = "auto", platform = process.platform) {
     const { previous } = this;
     if (
       previous &&
@@ -269,7 +275,10 @@ class LocalCommands {
           )))
     )
       return { action: "scroll", dy: previous.direction * 200 };
-    return local(input, language);
+    // A person who says "Press Next" means a button. These names for Page Down
+    // and Page Up are only for a model's shortcuts and saved workflow steps.
+    if (/^press (?:next|prior)$/.test(spoken(input))) return;
+    return local(input, language, platform);
   }
   completed(step) {
     if (step.action === "scroll" && step.dy)
@@ -295,6 +304,11 @@ const actions = [
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
+// An AI that never finishes would click and cost money forever. Each request
+// gets this many rounds. Then the person decides if it should go on.
+const maxRounds = 20;
+const longPause =
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.";
 const tool = {
   type: "function",
   name: "desktop",
@@ -327,7 +341,7 @@ const tool = {
               minimum: -3000,
               maximum: 3000,
               description:
-                "Scroll by an integer from -3000 to 3000. Positive scrolls down.",
+                "Scroll by an integer from -3000 to 3000. Positive scrolls down. In a small list, use less than its height so nothing is skipped.",
             },
             seconds: {
               type: "number",
@@ -336,8 +350,13 @@ const tool = {
             effect: {
               type: "string",
               enum: effects,
+              // Small models picked “pay” for a pause button and “agree” for a
+              // tab until none came first, with examples of its own. Larger ones
+              // then missed a “Yes, continue” until they were told to go by the
+              // request. ChatGPT took a cookie notice for terms. Measure both
+              // before changing this.
               description:
-                "What this step itself causes. pay: buys, books or orders. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. Opensky asks the person first.",
+                "What this step itself causes. Go by what the user asked for and what the screen says, not only by the name of the button. none: nothing from this list, such as opening, playing, choosing or typing. pay: spends money, such as buying, booking, ordering or subscribing. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command or a script. agree: accepts terms, installs something or gives access. Accepting cookies is none, not agree. Opensky asks the person first, except for none.",
             },
           },
         },
@@ -345,17 +364,69 @@ const tool = {
     },
   },
 };
-// Only these validation errors may request a new plan before dispatch.
-// A view boundary or driver failure must never request another click.
-class InvalidPosition extends Error {}
-class InvalidStepCount extends Error {}
-class InvalidEffect extends Error {}
-class UnsupportedCommand extends Error {
+// Only these errors may request a new plan before dispatch: a plan that can't
+// run, or a reply that isn't a whole call or answer. The hint tells the model what
+// to change. A reference to a control, a view boundary or a driver failure must
+// never request another click.
+class InvalidPlan extends Error {
   constructor(message, hint) {
     super(message);
     this.hint = hint;
   }
 }
+class InvalidPosition extends InvalidPlan {
+  constructor(message) {
+    super(
+      message,
+      "Give x and y from 0 to 1000 on the latest image. For copy_region give x, y, w and h of the requested image. To copy text, use the app's Copy command. If the target is unclear, ask the user.",
+    );
+  }
+}
+class InvalidStepCount extends InvalidPlan {}
+class InvalidEffect extends InvalidPlan {
+  constructor(message) {
+    super(
+      message,
+      "Give every step an effect from the list, also a label or a box. Use none if it causes nothing.",
+    );
+  }
+}
+class UnsupportedCommand extends InvalidPlan {}
+// A close-up only reads the screen, so asking again is safe.
+class InvalidCloseup extends InvalidPlan {
+  constructor(hint) {
+    super("Invalid region", hint);
+  }
+}
+
+// The answer to a call that can't run, for an AI in a live conversation.
+const planAgain = ({ message, hint }) =>
+  [
+    `Nothing ran. ${message.replace(/\.$/, "")}.`,
+    hint,
+    "Do not repeat earlier actions. Send a corrected plan in a new desktop call, or answer if no action is needed.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+// Each call needs its own picture. If several come at once, the first one runs,
+// and the AI hears this about the others.
+const oneAtATime =
+  "Not sent. Send one call at a time and inspect the new screen before the next one.";
+
+// The same actions in nearly the same places.
+const repeats = (before, now) =>
+  before.length === now.length &&
+  now.every((step, i) => {
+    const old = before[i];
+    return (
+      step.action === old.action &&
+      step.ref === old.ref &&
+      step.text === old.text &&
+      step.dy === old.dy &&
+      Math.abs((step.x ?? 0) - (old.x ?? 0)) <= 25 &&
+      Math.abs((step.y ?? 0) - (old.y ?? 0)) <= 25
+    );
+  });
 
 // Only a client with the person's permission and a one-use observation can
 // resolve a reference. Raw references must never reach the input executor.
@@ -421,14 +492,21 @@ function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw new InvalidStepCount(`Expected 1–${maxSteps} actions`);
   for (const s of steps) {
-    if (!s || usesReference(s) || !actions.includes(s.action))
-      throw Error("Unsupported action");
+    if (usesReference(s)) throw Error("Unsupported action");
+    if (!s || !actions.includes(s.action))
+      throw new InvalidPlan(
+        "Unsupported action",
+        "Use only the actions that the tool lists.",
+      );
     const { action: a, x, y, w, h } = s;
     if (
       ["open", "type", "press", "label"].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
     )
-      throw Error("Invalid text");
+      throw new InvalidPlan(
+        "Invalid text",
+        "open, type, press and label need text, up to 5000 characters.",
+      );
     if (a === "open") {
       const name = appName(s.text);
       if (!appNames.includes(name))
@@ -441,12 +519,18 @@ function validate(steps) {
         throw new UnsupportedCommand("Unsupported shortcut", shortcutHint);
     }
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
-      throw Error("Invalid scroll amount");
+      throw new InvalidPlan(
+        "Invalid scroll amount",
+        "Give dy as a whole number from -3000 to 3000.",
+      );
     if (
       a === "record" &&
       (!Number.isInteger(s.seconds) || s.seconds < 1 || s.seconds > 15)
     )
-      throw Error("Record 1–15 seconds");
+      throw new InvalidPlan(
+        "Record 1–15 seconds",
+        "Give seconds as a whole number.",
+      );
     if (
       ["move", "label", "line", "box", "copy_region"].includes(a) ||
       x != null ||
@@ -463,10 +547,28 @@ function validate(steps) {
     ) {
       if (a === "copy_region" && (w == null || h == null))
         throw new InvalidPosition("Invalid region");
-      throw Error("Invalid region");
+      throw new InvalidPlan(
+        "Invalid region",
+        "Give x, y, w and h from 0 to 1000, with w and h above 0 and the whole region inside the image.",
+      );
     }
   }
   return steps;
+}
+const mutates = (s) =>
+  s.action.includes("click") ||
+  ["type", "press", "scroll", "open"].includes(s.action);
+// The result of a click, scroll or app change cannot be the picture used to
+// choose a subsequent point. So a plan runs up to that click, and the AI looks
+// again before it decides about the rest.
+function nextLook(steps) {
+  let changes = false;
+  const end = steps.findIndex((step) => {
+    if (changes && step.action.includes("click")) return true;
+    changes ||= mutates(step);
+    return false;
+  });
+  return end < 0 ? steps.length : end;
 }
 // Only model tool calls must declare an effect. Opensky's own commands
 // are checked locally without a model supplying their consequences.
@@ -474,6 +576,16 @@ function validateModel(steps) {
   validate(steps);
   if (steps.some((step) => !effects.includes(step.effect)))
     throw new InvalidEffect("The model sent an invalid response.");
+  // A click without a place lands wherever the person's mouse is. If it names
+  // a target, that isn't what the AI meant, unless it moved there itself.
+  // Later clicks can't have a place yet. They aren't sent.
+  let moved = false;
+  for (const { action, x, text } of steps.slice(0, nextLook(steps))) {
+    const named = typeof text === "string" && text.trim();
+    if (action.includes("click") && x == null && named && !moved)
+      throw new InvalidPosition("Invalid position");
+    moved ||= action === "move";
+  }
   return steps;
 }
 module.exports = {
@@ -487,19 +599,28 @@ module.exports = {
   LocalCommands,
   programs,
   folders,
+  InvalidPlan,
   InvalidPosition,
   InvalidStepCount,
   InvalidEffect,
   UnsupportedCommand,
+  InvalidCloseup,
+  oneAtATime,
   openHint,
   shortcutHint,
   supportsReferences,
   usesReference,
+  repeats,
   referenceStep,
   modelSteps,
+  planAgain,
   modelTool,
   validate,
   validateModel,
+  mutates,
+  nextLook,
   tool,
   maxSteps,
+  maxRounds,
+  longPause,
 };

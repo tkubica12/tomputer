@@ -153,6 +153,46 @@ test("unnamed Windows sources need a distinct number for every active display", 
   );
 });
 
+test("a Windows screen that DirectX leaves out is asked for by its number", () => {
+  // As on a laptop with two graphics cards. DirectX only lists the screens of
+  // one of them, and names their displays.
+  const main = { id: 7, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+  const other = { id: 9, bounds: { ...main.bounds, x: 1920 } };
+  const third = { id: 11, bounds: { ...main.bounds, x: 3840 } };
+  const displays = [main, other];
+  const work = new WorkScreen({
+    getPrimaryDisplay: () => main,
+    getAllDisplays: () => displays,
+  });
+  const listed = source("screen:4:0", "9");
+  const number = (display) => (display === main ? 0 : 5);
+  const missing = work.source([listed], number);
+  // Electron needs a name as well.
+  assert.deepEqual(missing, { id: "screen:0:0", name: "screen:0:0" });
+  // The other one is still taken from the list.
+  work.choose(9);
+  assert.equal(work.source([listed], number), listed);
+  work.choose("auto");
+  displays.push(third);
+  assert.equal(work.source([listed], number).id, "screen:0:0");
+  // Not on a guess: Windows has to say the number, no listed screen may have it,
+  // and each of them has to be another display that is there now.
+  for (const [sources, says] of [
+    [[listed], () => null],
+    [[listed], () => undefined],
+    [[listed], () => 4],
+    [[], number],
+    [[source("screen:4:0")], number],
+    [[source("screen:4:0", "42")], number],
+    [[listed, source("screen:5:0")], number],
+    [[listed, source("screen:5:0", "9")], number],
+    [[source("window:4:0", "9")], number],
+  ])
+    assert.equal(work.source(sources, says), null);
+  // Only Windows numbers its screens this way.
+  assert.equal(work.source([listed]), null);
+});
+
 test("the person chooses a screen for this run, never the pointer or source order", () => {
   const main = { id: 5, bounds: { x: 0, y: 0, width: 1000, height: 700 } };
   const editor = { id: 8, bounds: { ...main.bounds, x: -1000 } };
@@ -303,6 +343,64 @@ test("X11 can match Electron's 32-bit capture ID to one active output", () => {
       "the source count matches but two displays claim the same short ID",
     );
   }
+});
+
+test("X11 tells two screens apart when a rounded ID fits both", () => {
+  // From a real computer. The full ID ends in 65. JavaScript can't hold it and
+  // rounds it to one that ends in 64, which is the number of the other screen.
+  const full = (0x48f4n << 40n) | 65n;
+  const main = { id: Number(full) };
+  const second = { id: 64 };
+  assert.equal(BigInt(main.id) & 0xffffffffn, 64n);
+  const mainScreen = source("screen:370:0", "65");
+  const secondScreen = source("screen:369:0", "64");
+  for (const displays of [
+    [main, second],
+    [second, main],
+  ])
+    for (const sources of [
+      [mainScreen, secondScreen],
+      [secondScreen, mainScreen],
+    ]) {
+      const work = new WorkScreen(
+        {
+          // Electron answers with new objects every time.
+          getPrimaryDisplay: () => ({ ...main }),
+          getAllDisplays: () => displays.map((d) => ({ ...d })),
+        },
+        { x11: true },
+      );
+      assert.equal(work.source(sources), mainScreen);
+      assert.equal(work.follow(second.id), true);
+      assert.equal(work.source(sources), secondScreen);
+      // A missing, repeated or strange screen leaves nothing to be sure about.
+      for (const others of [
+        [secondScreen],
+        [secondScreen, secondScreen],
+        [secondScreen, { ...secondScreen, id: "screen:371:0" }],
+        [secondScreen, source("screen:370:0", "70")],
+        [...sources, source("screen:371:0", "70")],
+      ])
+        for (const id of [main.id, second.id]) {
+          work.follow(id);
+          assert.equal(work.source(others), null);
+        }
+    }
+
+  // Both ways of pairing these work, so Opensky can't know which is which.
+  const twins = [main, { id: main.id + 2 ** 40 }];
+  const unclear = new WorkScreen(
+    { getPrimaryDisplay: () => twins[0], getAllDisplays: () => twins },
+    { x11: true },
+  );
+  assert.equal(unclear.source([mainScreen, secondScreen]), null);
+  // The same with a third screen that is clear.
+  const third = { id: 7 };
+  twins.push(third);
+  const sources = [mainScreen, secondScreen, source("screen:372:0", "7")];
+  assert.equal(unclear.source(sources), null);
+  assert.equal(unclear.follow(third.id), true);
+  assert.equal(unclear.source(sources), sources[2]);
 });
 
 test("a delayed X11 share needs the same displays as the capture fixture", async () => {

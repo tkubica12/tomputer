@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[Opensky 0.9.11](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[Opensky 0.9.19](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -105,8 +105,8 @@ Check the steps below the bar. You can edit the whole command before you save it
 
 | Type | Result |
 | --- | --- |
-| `open browser` · `open chrome` · `open files` | Launch the configured browser, Chrome or the file manager. On Windows, Opensky checks Chrome’s standard system and per-user install folders. Linux uses Chromium for `open chrome`. |
-| `open calculator` · `open calendar` · `open notes` | Open the corresponding app if installed. See the [Mac and Windows list](../app/commands.js) or [Linux list](../app/linux.js). |
+| `open browser` · `open chrome` · `open files` | Launch the configured browser, Chrome or the file manager. On Windows, Opensky checks Chrome’s standard system and per-user install folders. On Linux, `open chrome` starts Google Chrome, or Chromium if Chrome isn’t installed. |
+| `open calculator` · `open calendar` · `open notes` · `open discord` | Open the corresponding app if installed. See the [Mac and Windows list](../app/commands.js) or [Linux list](../app/linux.js). |
 | `open safari` · `open finder` · `open up the calculator app` | Common names such as Safari, Finder, File Explorer, Google Chrome and System Settings map to the entries above. `open up` and a trailing `app` are optional. |
 | `open edge` · `open word` · `open excel` · `open vs code` | On Windows, Opensky looks in the standard install folders for Edge, Office 16 or Microsoft 365, and VS Code. |
 | `open whatsapp` · `open teams` | On Windows, Opensky opens the packaged version registered for your account. |
@@ -165,6 +165,8 @@ To let it work on one screen while you type on the other, or to keep your notes 
 
 To stop, press or say **Stop**, or press <kbd>Esc</kbd>.
 
+**In a Windows remote desktop that fills the screen,** Opensky can click, type and scroll, but your own keys all go to the other computer. That includes <kbd>Esc</kbd> and Opensky’s shortcut. Click Opensky’s bar to pause it. To use the keys as usual, open **Remote Desktop Connection** before you connect, choose **Show Options → Local Resources** and set **Apply Windows key combinations** to **On this computer**.
+
 ### Linux
 
 On Linux, Opensky drives your real pointer. You can move the mouse while it thinks or types. Before a click or a scroll it waits up to 5 seconds until the pointer has rested for a quarter of a second. Moving the mouse during the click pauses it. If it says “Paused. You took over.” while your hands are off the mouse or stick, open **Settings → More → Pause when I move the mouse**. Changes apply right away.
@@ -208,7 +210,7 @@ Pointing and workflows can search past the first 64 controls on Mac and X11 or 9
 With **Language** set to Automatic or Chinese, try **指出静音按钮** for a button named **静音**, or **指出靜音按鈕** for **靜音**. The name must match the button's accessibility label. If the local lookup fails, Ollama and Studio can return coordinates for a marker. Opensky rejects click instructions from these models for a pointing request.
 
 - **Mac** uses Accessibility. Make sure Opensky is enabled in **Privacy & Security → Accessibility**.
-- **Windows** uses UI Automation through a small program that comes with Opensky. Elevated windows, slow applications and security software can prevent a match.
+- **Windows** uses UI Automation through a small program that comes with Opensky. Elevated windows, slow applications and security software can prevent a match. Windows doesn’t let Opensky click or type in an app that runs as administrator. Do that step yourself, or close the app and open it normally.
 - **Linux** uses AT-SPI on X11 at normal display scaling. It needs system Python 3 with the D-Bus and Xlib modules. On Debian or Ubuntu the packages are `python3-dbus` and `python3-xlib`. Hyprland keeps the existing screenshot and pointer path.
 
 When the model targets the center of a supported button, Opensky can press it directly without moving your pointer. Your usual approval rules apply. A covered button, a different window or a changed label can cancel the action. An app may open another window when its button is pressed.
@@ -219,16 +221,16 @@ Check the field before typing again. If a list did not move, check whether you r
 
 ### Reviewing an action
 
-When Opensky asks, check the app and exactly what it will click, type or send. **Allow** covers that one action. You can press it, say it or use the keys shown. Paying, deleting, running a command and clicking something Opensky can’t read need a click or the keys, not your voice. The other button, **Stop** or 24 seconds without an answer cancels. Where global shortcuts work, **Esc** cancels too. After a button press it isn’t sure about, Opensky stops rather than click twice.
+When Opensky asks, check the app and exactly what it will click, type or send. **Allow** covers that one action. You can press it, say it or use the keys shown. Paying, deleting, running a command and a shortcut Opensky doesn’t know need a click or the keys, not your voice. The other button, **Stop** or 24 seconds without an answer cancels. Where global shortcuts work, **Esc** cancels too. After a button press it isn’t sure about, Opensky stops rather than click twice.
 
 **Settings → Ask before** has three choices. **Only when it matters** is the default for new setups. It asks before a step that could pay, send, share, delete, move or record something, or when Opensky can’t tell. **Every click and keystroke** asks before nearly everything. **Never** doesn’t ask. If you had **Every click and keystroke** before 0.9.1, the update moves you to **Only when it matters** once and tells you. Choose it again and it stays. [What it can miss](../SECURITY.md#when-opensky-asks-first)
 
 Numbered selections always ask. Switching to another AI changes **Never** back to **Only when it matters**. Opensky still checks the target and pauses if you take control or an action has no visible effect.
 
-After an input that should affect the screen, Opensky checks for a visible response. For a click with coordinates it checks the area around the click, so an animation elsewhere doesn't count as feedback. If that area stays the same after a second sample, Opensky skips dependent steps and asks the model to inspect the new image. The click may have worked elsewhere on the screen. A changed image alone cannot prove that a payment, save or other operation succeeded. Check the result in the app.
+After an input that should affect the screen, Opensky checks for a visible response. For a click with coordinates it checks the area around the click first. If that area stays the same after a second sample, Opensky skips dependent steps and asks the model to inspect the new image. The click can still count if the rest of the window changed and came to rest, such as the display of a calculator or the next month in a calendar. An animation that keeps moving doesn’t count. A changed image alone cannot prove that a payment, save or other operation succeeded. Check the result in the app.
 
 For a single click, Opensky also checks whether a checkbox or switch toggled, a tab or radio button is selected, or a submenu opened or closed. This works when the app reports a clear state before the click. If the app can’t confirm the expected result afterward, Opensky stops. **Look again** lets you check the result without repeating the click.
 
 When a sequence opens a Mac app or directly launches a known Windows executable, Opensky waits for that app to come forward before continuing. For folders, system links and launchers that can hand off to another program, Opensky keeps using the window and screen checks.
 
-**Settings → More → Share button names** is optional. It lets your AI choose a named control from the latest view. For example, ask it to “Click the Search button beside the date”. Opensky checks the same control again before clicking. Your usual approval rules still apply. If the control moves or disappears, Opensky pauses. Check [what gets shared](../SECURITY.md#active-window-controls) before turning it on.
+**Settings → More → Share button names** is optional. It lets your AI choose a named control from the latest view. You won’t see it with Gemini Live from Google AI Studio, which finds buttons better without their names. For example, ask it to “Click the Search button beside the date”. Opensky checks the same control again before clicking. Your usual approval rules still apply. If the control moves or disappears, Opensky pauses. Check [what gets shared](../SECURITY.md#active-window-controls) before turning it on.

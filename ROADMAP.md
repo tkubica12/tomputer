@@ -6,7 +6,23 @@ Until 31 December 2026, we’re focusing on fixing bugs instead of adding new fe
 
 The [latest release](https://github.com/saadkamal/opensky/releases/latest) tells you what you can download. A change merged into `main` can still be waiting for a release. [Join the discussion about priorities](https://github.com/saadkamal/opensky/discussions/296) or read the [original roadmap conversation](https://github.com/saadkamal/opensky/issues/144).
 
-## Now · 0.9.11 and reliability
+## Now · 0.9.19 and reliability
+
+[Opensky 0.9.19](https://github.com/saadkamal/opensky/releases/tag/v0.9.19) presses the right keys on French, German and other keyboards, and types what you asked for with Chinese, Japanese and Korean input methods. It knows what “Delete”, “Send” and “Install” are called in all 16 languages, and no longer asks because a page only mentions them. Macs with an Apple chip understand speech better with a larger speech model. A cough or a door no longer becomes a request, “Stop, please” stops Opensky, and voice comes back by itself if the speech program hangs. When an AI service refuses a request, Opensky names the real cause, such as a limit that was reached or a key that’s no longer valid.
+
+[Opensky 0.9.18](https://github.com/saadkamal/opensky/releases/tag/v0.9.18) pauses far less when nothing has gone wrong. It notices more scrolls on web pages, and it can tell that a click worked even if the result shows elsewhere in the window. An AI that makes a mistake can correct itself, also in a live conversation. Opensky rarely asks before it accepts cookies, and its messages name the real cause, such as a used-up quota, instead of your internet connection. Steps on Windows 11 are faster, a crash on Macs is fixed, and typing and buttons work in GNOME’s newer apps and in apps built with Qt on X11.
+
+[Opensky 0.9.17](https://github.com/saadkamal/opensky/releases/tag/v0.9.17) finishes more of what you ask for. A long request pauses so you can carry on, instead of ending as a failure, and an AI that asks for an impossible close-up can correct itself. A small AI on your own computer makes Opensky ask far less often before harmless clicks. “Stop” ends listening in more than 60 languages. On Macs, the first click in another window counts. On Windows 11 26H2, Opensky can see the screen again. On Linux, it finds the right screen on more computers with two monitors, and `opensky-cli` can type when you answer over SSH.
+
+[Opensky 0.9.16](https://github.com/saadkamal/opensky/releases/tag/v0.9.16) shows Gemini Live a clear picture after every step, so it hits small buttons on the second and third click too. When Google loses an answer, Opensky asks again instead of saying “Done”. On Macs, a space you ask for no longer turns into a full stop.
+
+[Opensky 0.9.15](https://github.com/saadkamal/opensky/releases/tag/v0.9.15) types every character on Linux, also those that aren’t on your keyboard, and ChatGPT works even if the Codex on your computer is too old for it. On Windows, you can now keep Opensky to one window, and your AI can pick entries in Settings by name. A key you enter is used even if another one is set on the computer.
+
+[Opensky 0.9.14](https://github.com/saadkamal/opensky/releases/tag/v0.9.14) sends Google a sharper picture while you talk to Gemini Live, so a spoken request hits a small button more often.
+
+[Opensky 0.9.13](https://github.com/saadkamal/opensky/releases/tag/v0.9.13) finishes more requests. ChatGPT and other AIs can plan several steps at once, correct a wrong app name, and no longer repeat the same step over and over. If you use Codex yourself, your own Codex tools and speed setting stay out of Opensky. Clicks arrive on GNOME, short requests are understood in the right language, and Opensky connects on networks that need a proxy. On Windows PCs with an ARM processor, speech and the private AI are two to three times faster.
+
+[Opensky 0.9.12](https://github.com/saadkamal/opensky/releases/tag/v0.9.12) scrolls again on Macs with Apple silicon, and asks “Did that work?” far less often after a scroll, a click or typing. On Windows, one scroll no longer goes twice as far, line breaks arrive in browsers, and apps recognize shortcuts and Return. Downloads and connections work on slow or dropping internet connections and behind antivirus programs that check secure connections.
 
 [Opensky 0.9.11](https://github.com/saadkamal/opensky/releases/tag/v0.9.11) keeps going when something on the screen changes while the AI is thinking, and clicks and types on pages that never stand still, such as a browser game or a page with a video. On Linux it types into a box that was already selected. A click on the microphone no longer gets lost, and “click three dots” does what it says.
 

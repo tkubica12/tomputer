@@ -1,6 +1,5 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const {
   cleanTranscript,
@@ -12,6 +11,7 @@ const {
 const { withoutTrailingPunctuation } = require("./languages");
 const { findLabel, hit } = require("./controls/map");
 const { learningCommand } = require("./workflow-learning");
+const { saveFile } = require("./save-file");
 
 // Reserve these prefixes even on a typo in the arguments. Never forward a
 // malformed definition or a missing workflow's inputs to the model.
@@ -117,19 +117,6 @@ function bind({ steps, fields }, argument, single) {
       throw Error("Expected a control name up to 96 characters.");
     return step;
   });
-}
-
-function save(file, workflows) {
-  const next = file + "." + randomUUID();
-  try {
-    fs.writeFileSync(next, JSON.stringify(workflows), {
-      mode: 0o600,
-      flag: "wx",
-    });
-    fs.renameSync(next, file);
-  } finally {
-    fs.rmSync(next, { force: true });
-  }
 }
 
 // Check during a pause as well as at its boundaries. Keep the original
@@ -302,13 +289,20 @@ async function workflow(text, options) {
       line,
     ) ||
     (!/\swith(?:\s|$)/i.test(command) &&
-      /^(run|delete)\s+workflow\s+([a-z][a-z0-9 -]*)$/i.exec(command));
+      /^(run|delete)\s+workflow\s+([a-z][a-z0-9 -]*?)(?:\s*,\s*please)?$/i.exec(
+        command,
+      ));
   if (!match) throw Error("Check the workflow name and arguments.");
   const [, operation, words, single, argument] = match;
   const verb = operation.toLowerCase();
   if (voice && verb !== "run")
     throw Error("Type changes to saved workflows in the bar.");
-  const name = words.trim().toLowerCase().replace(/\s+/g, "-");
+  const named = (text) => text.trim().toLowerCase().replace(/\s+/g, "-");
+  let name = named(words);
+  // "Please" can be the end of a saved name. If it isn't, it's politeness.
+  // Deleting has no undo, so there it counts as that only after a comma.
+  if (verb === "run" && !Object.hasOwn(workflows, name))
+    name = named(words.replace(/\s+please\s*$/i, ""));
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(name))
     throw Error("Use a short workflow name with letters, numbers or hyphens.");
   const exists = Object.hasOwn(workflows, name);
@@ -319,7 +313,7 @@ async function workflow(text, options) {
     // An older workflow could already have a literal label such as
     // "Selected photos". Never reinterpret it, even after a restart.
     workflows[name] = usesStates ? { version: 2, steps: lines } : lines;
-    save(file, workflows);
+    saveFile(file, JSON.stringify(workflows));
     const title = [name, ...fields].join(" · ");
     return options.tr
       ? options.tr("Saved {workflow}", { workflow: title })
@@ -329,7 +323,7 @@ async function workflow(text, options) {
   if (verb === "delete") {
     if (single || argument) throw Error("Specify only a workflow name.");
     delete workflows[name];
-    save(file, workflows);
+    saveFile(file, JSON.stringify(workflows));
     return "Deleted " + name;
   }
   const saved = workflows[name];

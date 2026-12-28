@@ -52,7 +52,7 @@ function loadReview() {
   );
   return module.exports;
 }
-const { patchMatches, leftText, movement } = loadReview();
+const { patchMatches, leftText, smallChange, movement } = loadReview();
 
 // Places are in the units of the screen, as the system reports them.
 const box = (x, y, width, height) => ({ x, y, width, height });
@@ -62,9 +62,13 @@ const places = {
   video: box(60, 400, 700, 400),
   clock: box(1300, 0, 140, 24),
   caret: box(920, 410, 4, 16),
+  digit: box(300, 200, 12, 28),
+  cursor: box(330, 190, 4, 44),
+  ring: box(690, 420, 60, 4),
   search: box(900, 400, 300, 32),
   words: box(210, 66, 120, 20),
   browser: box(0, 30, 1200, 860),
+  bar: box(600, 40, 240, 42),
   // In another window, right beside the browser.
   terminal: box(1220, 300, 200, 200),
 };
@@ -112,8 +116,9 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     },
   };
   const guard = new Guard({
-    // Positions of controls mean nothing on Hyprland.
-    bounds: () => (desk.window?.bounds ? null : bounds),
+    // Positions of controls mean nothing on Hyprland, or on X11 with a scale.
+    bounds: () => (desk.window?.bounds || desk.area ? null : bounds),
+    area: () => desk.area ?? bounds,
     access: {
       close() {},
       run: async (op, target) => desk.run?.(op, target) ?? null,
@@ -129,6 +134,7 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     },
     patchMatches,
     leftText,
+    smallChange,
     movement,
     approve: async () => approve(desk),
     showLabel() {},
@@ -143,6 +149,7 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     windowAt: async () => desk.window ?? null,
     untouched: async (since) => desk.quiet?.(since) ?? false,
     pressed: async (since) => desk.pressed?.(since) ?? false,
+    barWas: () => desk.barWas ?? null,
   });
   // The app does this with each picture for a request.
   const look = async () => {
@@ -154,6 +161,176 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
   return Object.assign(desk, { guard, look, last: () => last });
 }
 const changed = /target changed/;
+
+test("a highlight around the button is told from a change elsewhere", () => {
+  const desk = desktop();
+  const start = desk.picture();
+  const wait = { action: "wait" };
+  const box = { action: "click", x: 729, y: 462 };
+  const beside = (now) => patchMatches(start, now, wait, null, box);
+  // The box at the click lights up. Then something opens further away.
+  desk.draw("search", 90);
+  const lit = desk.picture();
+  assert.equal(patchMatches(start, lit, wait), false);
+  assert.equal(beside(lit), true);
+  desk.draw("list", 90);
+  assert.equal(beside(desk.picture()), false);
+  // A click at the edge of the screen has less around it.
+  const corner = { action: "click", x: 0, y: 1000 };
+  assert.equal(patchMatches(start, lit, wait, null, corner), false);
+});
+
+// The arrow of a calendar turns the page below it, and a key of a calculator
+// changes the display. Nothing changes at the button itself.
+test("a click counts when only the rest of its window shows what it did", async () => {
+  const arrow = { ...click, effect: "none" };
+  const go = async ({
+    how = { arrived: true },
+    step = arrow,
+    next = false,
+    react = (desk) => desk.draw("list", 90),
+    wait,
+  }) => {
+    const desk = desktop();
+    await desk.look();
+    await desk.guard.before(step, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    react(desk);
+    desk.onWait = () => wait?.(desk);
+    const said = await desk.guard.after(step, next, {
+      settle: true,
+      hand,
+      ...how,
+    });
+    const again = async () => {
+      desk.onWait = null;
+      await desk.look();
+      await desk.guard.before(step, fine);
+    };
+    return { said, again, guard: desk.guard };
+  };
+  // The pointer clicked it, or the app took the press of the button itself.
+  for (const how of [{ arrived: true }, { handed: true }]) {
+    const { said, again, guard } = await go({ how });
+    assert.match(said, /window changed, but not near the click/);
+    assert.equal(guard.unverified || guard.unverifiedClick, false);
+    // Three months ahead takes the same button three times.
+    await again();
+  }
+  // On X11, the time since the last input tells that nobody did anything.
+  for (const quiet of [true, false, null]) {
+    const desk = desktop();
+    desk.clicks = desk.strokes = null;
+    await desk.look();
+    await desk.guard.before(arrow, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    desk.draw("list", 90);
+    await desk.guard.after(arrow, false, {
+      settle: true,
+      arrived: true,
+      hand,
+      still: async () => quiet,
+    });
+    await desk.look();
+    const again = desk.guard.before(arrow, fine);
+    if (quiet) await again;
+    else await assert.rejects(again, /no visible effect/);
+  }
+  // So it does if the app took the press, without the mouse being there.
+  for (const quiet of [true, false, null]) {
+    const desk = desktop();
+    desk.clicks = desk.strokes = null;
+    let asked;
+    desk.quiet = (since) => ((asked = since), quiet);
+    await desk.look();
+    await desk.guard.before(arrow, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    desk.draw("list", 90);
+    await desk.guard.after(arrow, false, { settle: true, handed: true, hand });
+    assert.equal(asked, hand.at);
+    await desk.look();
+    const again = desk.guard.before(arrow, fine);
+    if (quiet) await again;
+    else await assert.rejects(again, /no visible effect/);
+  }
+  // One digit in the display of a calculator is enough, but a blinking cursor
+  // isn't, nor something small that keeps moving.
+  for (const how of [{ arrived: true }, { handed: true }]) {
+    const digit = await go({ how, react: (desk) => desk.draw("digit", 0) });
+    assert.match(digit.said, /window changed, but not near the click/);
+    assert.equal(digit.guard.unverifiedClick, false);
+    await digit.again();
+    const cursor = await go({ how, react: (desk) => desk.draw("cursor", 0) });
+    assert.equal(cursor.guard.unverifiedClick, true);
+    await assert.rejects(cursor.again(), /no visible effect/);
+    let shade = 0;
+    const busy = await go({
+      how,
+      react() {},
+      wait: (desk) => desk.draw("digit", (shade += 120) % 240),
+    });
+    assert.equal(busy.guard.unverifiedClick, true);
+  }
+  // The button can light up a little under the mouse. That's no result.
+  const lit = (desk) => desk.draw("ring", 0);
+  const hovered = await go({ react: lit });
+  assert.equal(hovered.guard.unverifiedClick, true);
+  await assert.rejects(hovered.again(), /no visible effect/);
+  const near = await go({ how: { handed: true }, react: lit });
+  assert.equal(near.guard.unverifiedClick, false);
+  // Nobody knows whether this one reached anything.
+  const lost = await go({ how: {} });
+  assert.match(lost.said, /No visible change near the click/);
+  assert.equal(lost.guard.unverifiedClick, true);
+  await assert.rejects(lost.again(), /no visible effect/);
+  // Nothing changed at all.
+  const still = await go({ how: { handed: true }, react() {} });
+  assert.equal(still.guard.unverifiedClick, true);
+  await assert.rejects(still.again(), /no visible effect/);
+  // What depends on a press still needs to see it.
+  const more = await go({ how: { handed: true }, next: enter });
+  assert.match(more.said, /skipped/);
+  assert.equal(more.guard.unverified, true);
+});
+test("the same click isn't sent again if something else can be the reason for a change", async () => {
+  const arrow = { ...click, effect: "none" };
+  let shade = 0;
+  for (const [react, wait, step = arrow] of [
+    // Another window, a clock, or a video that never comes to rest.
+    [(desk) => desk.draw("terminal", 90)],
+    [(desk) => desk.draw("clock", 90)],
+    [() => {}, (desk) => desk.draw("list", (shade += 40) % 240)],
+    // The person clicked or typed.
+    [(desk) => (desk.draw("list", 90), desk.clicks++)],
+    [(desk) => (desk.draw("list", 90), desk.strokes++)],
+    // Another window has the keyboard now.
+    [
+      (desk) => {
+        desk.draw("list", 90);
+        desk.focus = { window: "chat", frame: places.browser, field: null };
+      },
+    ],
+    // Twice would cost something.
+    [(desk) => desk.draw("list", 90), null, { ...click, effect: "send" }],
+    [(desk) => desk.draw("list", 90), null, click],
+  ]) {
+    const desk = desktop();
+    await desk.look();
+    await desk.guard.before(step, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    react(desk);
+    desk.onWait = () => wait?.(desk);
+    const said = await desk.guard.after(step, false, {
+      settle: true,
+      arrived: true,
+      hand,
+    });
+    assert.match(said, /No visible change near the click/);
+    desk.onWait = null;
+    await desk.look();
+    await assert.rejects(desk.guard.before(step, fine), /no visible effect/);
+  }
+});
 
 test("a video or a clock elsewhere doesn't stop typing or keys", async () => {
   for (const step of [type, enter]) {
@@ -211,10 +388,10 @@ test("only the click on Allow is free while a question is open", async () => {
     });
     return desk.look().then(() => desk.guard.before(type, fine));
   };
-  await ask(1, "click");
+  await ask(1, { clicks: 1 });
   await ask(0, true);
   // One more click than the one on Allow, or a click and then the keys.
-  await assert.rejects(ask(2, "click"), /target changed/);
+  await assert.rejects(ask(2, { clicks: 1 }), /target changed/);
   await assert.rejects(ask(1, true), /target changed/);
   // So can a shortcut, such as the one for the next chat.
   const press = (strokes, answer) => {
@@ -222,16 +399,19 @@ test("only the click on Allow is free while a question is open", async () => {
       time: { review: true },
       approve: (desk) => {
         desk.strokes += strokes;
-        if (answer === "click") desk.clicks++;
+        desk.clicks += answer.clicks ?? 0;
         desk.draw("video", 90);
         return answer;
       },
     });
     return desk.look().then(() => desk.guard.before(type, fine));
   };
-  await press(1, "keys");
-  await assert.rejects(press(2, "keys"), /target changed/);
-  await assert.rejects(press(1, "click"), /target changed/);
+  await press(1, { strokes: 1 });
+  // The keys also turn the pages of a long text.
+  await press(3, { strokes: 3 });
+  await press(2, { strokes: 2, clicks: 1 });
+  await assert.rejects(press(2, { strokes: 1 }), /target changed/);
+  await assert.rejects(press(1, { clicks: 1 }), /target changed/);
   await assert.rejects(press(1, true), /target changed/);
   // Nobody counted, such as on Linux. Then the whole window has to match.
   await assert.rejects(ask(null, true), /target changed/);
@@ -466,6 +646,52 @@ test("the bar may still be fading in the first picture after Allow", async () =>
   await assert.rejects(desk.guard.before(type, fine), changed);
 });
 
+test("Opensky's own bar can still be in the first pictures after it hid", async () => {
+  const barWas = [600 / 1440, 40 / 900, 240 / 1440, 42 / 900];
+  const under = { action: "click", x: 500, y: 100 };
+  const desk = (fields) =>
+    Object.assign(desktop({ time: { review: false } }), { barWas, ...fields });
+  for (const step of [type, enter, under])
+    for (const [gone, stops] of [
+      [1, false],
+      [3, false],
+      [Infinity, true],
+    ]) {
+      const one = desk();
+      await one.look();
+      one.draw("bar", 20);
+      one.waits = 0;
+      one.onWait = (n) => n >= gone && (one.shades = {});
+      const doing = one.guard.before(step, fine);
+      if (stops) await assert.rejects(doing, changed);
+      else await doing;
+      assert(one.waits < 12);
+    }
+  // Something else changed, where the bar wasn't, or it hid long ago.
+  for (const [step, fields, place] of [
+    [click, {}, "video"],
+    [type, { barWas: null }, "bar"],
+    [under, { barWas: null }, "bar"],
+  ]) {
+    const one = desk(fields);
+    await one.look();
+    one.draw(place, 20);
+    one.onRead = () => one.waits && (one.shades = {});
+    one.guard.movement = undefined;
+    await assert.rejects(one.guard.before(step, fine), changed);
+    assert.equal(one.waits, 0);
+  }
+  // Everything else is still checked each time.
+  const one = desk();
+  await one.look();
+  one.draw("bar", 20);
+  one.onWait = () => {
+    one.shades = {};
+    one.focus = { ...one.focus, window: "chat" };
+  };
+  await assert.rejects(one.guard.before(type, fine), changed);
+});
+
 test("clicks before Opensky's latest picture don't count", async () => {
   const desk = desktop();
   desk.clicks = 7;
@@ -474,6 +700,20 @@ test("clicks before Opensky's latest picture don't count", async () => {
   await desk.guard.before(type, fine);
 });
 
+test("text that shows late in its box counts only if the person did nothing", async () => {
+  for (const theirs of [false, "clicks", "strokes"]) {
+    const desk = desktop();
+    await desk.look();
+    await desk.guard.before(type, fine);
+    const hand = { ...desk.guard.hands(), own: {} };
+    await desk.guard.after(type, false, { settle: true, hand });
+    assert.equal(desk.guard.unverified, true);
+    if (theirs) desk[theirs]++;
+    desk.draw("words", 90);
+    await desk.guard.late();
+    assert.equal(desk.guard.unverified, !!theirs);
+  }
+});
 test("suggestions open after Opensky's own typing, and Enter follows", async () => {
   const desk = desktop();
   await desk.look();
@@ -602,19 +842,20 @@ test("when an app doesn't answer on Linux, its window still has to look the same
     if (stops) await assert.rejects(keys, changed, place);
     else await keys;
   }
-  // Hyprland measures the window on its own display, in other units.
+  // Hyprland measures the window on its own display, in other units. X11 does so
+  // in the pixels of the shared one, whatever its scale is.
   const twice = ({ x, y, width, height }) =>
     box(2 * x, 2 * y, 2 * width, 2 * height);
-  for (const [place, stops] of [
+  for (const [place, stops, x11] of [
     ["terminal", false],
     ["video", true],
+    ["terminal", false, true],
+    ["video", true, true],
   ]) {
     const desk = desktop({ focus: null });
-    desk.window = {
-      ...window,
-      frame: twice(window.frame),
-      bounds: twice(bounds),
-    };
+    desk.window = { ...window, frame: twice(window.frame) };
+    if (x11) desk.area = twice(bounds);
+    else desk.window.bounds = twice(bounds);
     await desk.look();
     desk.draw(place, 20);
     const keys = desk.guard.before(type, fine);
@@ -1050,6 +1291,112 @@ test("a click whose target changed while the AI was thinking is decided again", 
   const error = await desk.guard.recheck(before, click).catch((e) => e);
   assert.match(await desk.guard.lookAgain(error, [type]), /first step ran/);
 });
+test("a control that its page put there anew is clicked once", async () => {
+  // Such as after a reload. The old one is gone then, so nothing was sent. An
+  // app presses a button itself, and the pointer clicks a link.
+  places.save = box(680, 430, 80, 40);
+  const start = async (then = {}, options) => {
+    const old = { id: "old", role: "button", name: "Save", ...places.save };
+    if (then.link) old.role = "link";
+    const desk = desktop(options);
+    let shown = old;
+    desk.sent = [];
+    desk.run = (op, { control } = {}) => {
+      if (op === "snapshot") {
+        if (shown !== old) then.look?.(desk);
+        const window = shown === old ? "browser" : then.window || "browser";
+        return { window, controls: [shown] };
+      }
+      desk.sent.push(control.id);
+      if (control.id === "new") return then.again ?? true;
+      shown = { ...old, id: "new", ...then.change };
+      return op === "press" && "changed";
+    };
+    await desk.look();
+    [desk.item] = await desk.guard.observation.map;
+    return desk;
+  };
+  const middle = { action: "click", x: 500, y: 500, effect: "none" };
+  const go = async ({ guard }) => {
+    const before = await guard.before(middle, fine);
+    if (!before.pressed) await guard.recheck(before, middle);
+    return before;
+  };
+  const again = async (desk) => {
+    const error = await go(desk).then(
+      () => assert.fail("It was sent"),
+      (error) => error,
+    );
+    assert.match(error.message, changed);
+    return desk.guard.lookAgain(error);
+  };
+  for (const link of [false, true]) {
+    const desk = await start({ link });
+    assert.equal(!!(await go(desk)).pressed, !link);
+    assert.deepEqual(desk.sent, ["old", "new"]);
+    // Anything else about it, and the AI looks at the screen again.
+    for (const then of [
+      { change: { name: "Send" } },
+      { change: { role: "tab" } },
+      { change: { state: true } },
+      { change: { x: places.save.x + 2 } },
+      { change: { pointer: true } },
+      { window: "another" },
+      { look: (desk) => desk.draw("save", 60) },
+    ]) {
+      const other = await start({ link, ...then });
+      assert.match(await again(other), /was not sent.*Inspect/);
+      const seen = link && then.look ? ["old", "new"] : ["old"];
+      assert.deepEqual(other.sent, seen);
+    }
+    // It went away once more. Looking for it twice is enough.
+    const twice = await start({ link, again: link ? false : "changed" });
+    assert.match(await again(twice), /was not sent.*Inspect/);
+    assert.deepEqual(twice.sent, ["old", "new"]);
+    // The person allowed exactly the one they saw, or chose it by its number.
+    const allowed = await start({ link }, { time: { review: true } });
+    assert.equal(await again(allowed), null);
+    assert.deepEqual(allowed.sent, ["old"]);
+    const chosen = await start({ link });
+    const { run } = chosen;
+    chosen.run = () => true;
+    await chosen.guard.select(chosen.item);
+    chosen.run = run;
+    await assert.rejects(go(chosen), changed);
+    assert.deepEqual(chosen.sent, ["old"]);
+  }
+});
+test("a window that came forward can show more around an ordinary click", async () => {
+  // The other window covered this until now, 40 units beside the pointer.
+  places.uncovered = box(760, 380, 80, 160);
+  places.button = box(705, 440, 30, 20);
+  const other = { window: "editor", frame: places.browser, field: null };
+  const run = async (step, uncover) => {
+    const desk = desktop({ focus: other });
+    await desk.look();
+    const before = await desk.guard.before(step, fine);
+    desk.focus = { window: "browser", frame: places.browser, field: null };
+    desk.draw(uncover, 60);
+    const error = await desk.guard.cameForward(before, step).then(
+      () => null,
+      (error) => error,
+    );
+    return { desk, error };
+  };
+  const ordinary = { ...click, effect: "none" };
+  assert.equal((await run(ordinary, "uncovered")).error, null);
+  // What's right at the pointer has to stay the same. A mistake that would cost
+  // something needs everything around it as well.
+  for (const [step, uncover] of [
+    [ordinary, "button"],
+    [{ ...click, effect: "send" }, "uncovered"],
+  ]) {
+    const { desk, error } = await run(step, uncover);
+    assert.match(error.message, changed);
+    // Opensky changed windows itself, so the AI can look at this one again.
+    assert.match(await desk.guard.lookAgain(error), /was not sent.*Inspect/);
+  }
+});
 test("typing is decided again after something else appeared", async () => {
   const window = { window: "browser", frame: places.browser, field: null };
   for (const [focus, place] of [
@@ -1084,6 +1431,54 @@ test("where nobody knows who has the keyboard, only a click lets typing go on", 
   await desk.guard.after(click, type, { arrived: true, settle: true });
   await desk.guard.before(type, fine);
 });
+test("an app that doesn't name its window in time doesn't end the request", async () => {
+  // A Mac and Windows count clicks and keys, so it's clear that nobody did
+  // anything. The AI has to click the box again before any text.
+  for (const later of [null, desktop().focus]) {
+    const desk = desktop({ focus: null });
+    await desk.look();
+    desk.draw("clock", 60);
+    const error = await desk.guard.before(type, fine).catch((e) => e);
+    assert.match(error.message, changed);
+    desk.focus = later;
+    const said = await desk.guard.lookAgain(error);
+    assert.match(said, /Click the box where the text belongs/);
+    await desk.look();
+    assert.match(await skip(desk, type), /Click the box where the text/);
+  }
+  // The same after Opensky's own click, which counts as well.
+  const desk = desktop({ focus: null });
+  await desk.look();
+  await desk.guard.before(click, fine);
+  desk.clicks++;
+  desk.draw("caret", 60);
+  await desk.guard.after(click, type, { arrived: true, settle: true });
+  desk.draw("clock", 60);
+  assert.match(await skip(desk, type, [click]), /first step ran.*Click the/);
+  // A button gets the new picture too.
+  const button = desktop({ focus: null });
+  await button.look();
+  button.draw("button", 60);
+  assert.match(await skip(button, click), /was not sent.*Inspect/);
+  // Not if they did something, even while Opensky waits for calm. A gesture can
+  // bring another app forward without a click or a key.
+  const acts = [
+    (desk) => desk.clicks++,
+    (desk) => desk.strokes++,
+    (desk) => (desk.app = "chat"),
+  ];
+  for (const act of acts)
+    for (const waiting of [true, false])
+      for (const step of [type, click]) {
+        const theirs = desktop({ focus: null });
+        await theirs.look();
+        theirs.draw("clock", 60);
+        theirs.draw("button", 60);
+        if (waiting) theirs.onWait = () => act(theirs);
+        else act(theirs);
+        assert.equal(await skip(theirs, step), null);
+      }
+});
 test("a shortcut has no text box to click, so the AI hears what else works", async () => {
   const desk = desktop({ focus: null });
   desk.clicks = desk.strokes = null;
@@ -1093,6 +1488,21 @@ test("a shortcut has no text box to click, so the AI hears what else works", asy
   const said = await skip(desk, { action: "press", text: "ctrl+s" }, []);
   assert.match(said, /visible button instead of the keys/);
   assert.doesNotMatch(said, /text belongs/);
+});
+test("an AI that sends one step at a time isn't asked for two", async () => {
+  for (const step of [type, enter])
+    for (const alone of [true, false]) {
+      const desk = desktop({ focus: null });
+      desk.clicks = desk.strokes = null;
+      desk.quiet = () => true;
+      desk.guard.oneStep = () => alone;
+      await desk.look();
+      desk.draw("clock", 60);
+      const said = await skip(desk, step);
+      assert.match(said, /click the box.*first/i);
+      assert.equal(/in the same call/.test(said), !alone);
+      assert.equal(/after that\./.test(said), alone);
+    }
 });
 test("text doesn't follow a click that wasn't sent", async () => {
   const desk = desktop();
@@ -1857,7 +2267,7 @@ test("on X11, a box the app names is enough if nobody did anything", async () =>
     const desk = await onX11({ moves: [] });
     desk.focus = { window: "browser", frame: places.browser, field: search };
     desk.guard.observation.focus = Promise.resolve(await desk.guard.focused());
-    desk.guard.observation.at = performance.now();
+    desk.guard.observation.hands = desk.guard.hands();
     desk.draw("list", 60);
     if (touched) desk.touched = performance.now() + 1e6;
     const typing = desk.guard.before(type, fine);

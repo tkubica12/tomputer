@@ -7,8 +7,8 @@ tomputer is a thin fork of [saadkamal/opensky](https://github.com/saadkamal/open
 | | |
 | --- | --- |
 | Upstream | `https://github.com/saadkamal/opensky.git`, branch `main` |
-| Last merged upstream commit | `74d5ffc89b2e226566711c428eb3aff845706757` (Opensky 0.9.11, "Merge pull request #666 from saadkamal/t3/release-0.9.11") |
-| Merged on | 2026-12-23, in merge commit "Merge upstream opensky main (74d5ffc) as the tomputer fork base" |
+| Last merged upstream commit | `97a7d1546070ab07b2663bea89b446e06c5286ef` (Opensky 0.9.19, "Merge pull request #1029 from saadkamal/t3/release-0.9.19") |
+| Merged on | 2026-12-28, in merge commit "Merge upstream opensky main (97a7d15)" on branch `sync/upstream-2026-12-28`, for review. The fork base was `74d5ffc` (0.9.11), merged on 2026-12-23. |
 | How | `git merge --allow-unrelated-histories upstream/main` into tomputer's first commit (LICENSE only). Upstream's full history is in ours, so later merges are ordinary `git merge upstream/main`. |
 
 Set up the remote once per clone. Fetch only `main` and no tags, so upstream's release tags (`v0.9.11`, …) never mix with ours:
@@ -54,20 +54,20 @@ New files that upstream doesn't have. They never conflict.
 
 ### Upstream files we changed
 
-Look for `tomputer` markers and compare against the recorded base with `git diff --name-status 74d5ffc HEAD`. Keep new fork behavior in the overlay, not the upstream implementations.
+Look for `tomputer` markers and compare against the recorded base with `git diff --name-status 97a7d15 HEAD`. Keep new fork behavior in the overlay, not the upstream implementations.
 
 | File | Change | Why | On conflict |
 | --- | --- | --- | --- |
 | `LICENSE` | Added `Copyright (c) 2026 Tomáš Kubica (tomputer modifications)` under Saad Kamal's line | MIT requires keeping upstream's notice; ours is added | Keep upstream's text and both copyright lines |
-| `app/main.js` | Main module, Foundry client map entry and IPC registration. Delegate environment, provider, configured state, models, deployments, preferences, media policy and connection selection. Scope manual voice to the bar, Czech Stop to final transcripts and spoken output to accepted replies. Gate legacy speech, local servers and key metadata. | Keys, stale preferences and legacy IPC must never activate other AI or audio. Confirm resource and model together. | Retain policy at each entry point. Keep frame, Stop, review, mic and capture checks, no cloud approval. Exercise with fork smoke. |
-| `app/chat-completions.js` | Optional final-only transcript and accepted reply hooks; `screenCheck` after the first bound `View.read` | Reuse the guarded loop without sending partial clips; allow a read-only Decision answer instead of chat | Keep first-view and cancellation checks. No tools or automatic fallback from Decision. Speak only accepted replies. |
+| `app/main.js` | Main module, Foundry client map entry and IPC registration. Delegate environment, provider, configured state, models, deployments, preferences, media policy and connection selection. Scope manual voice to the bar, Czech Stop to final transcripts and spoken output to accepted replies. Gate legacy speech, local servers and key metadata. | Keys, stale preferences and legacy IPC must never activate other AI or audio. Confirm resource and model together. | Retain policy at each entry point. Keep frame, Stop, review, mic and capture checks, no cloud approval. Take upstream's certificate, proxy and timeout setup, but keep `connect(listening)`, the Foundry `provider()` and the `onDevice` gate. Exercise with fork smoke. |
+| `app/chat-completions.js` | Optional final-only transcript and accepted reply hooks; `screenCheck` after the first bound `View.read`. The reply hook passes upstream's `reasoning_content` to `remember`. | Reuse the guarded loop without sending partial clips; allow a read-only Decision answer instead of chat | Keep first-view and cancellation checks. No tools or automatic fallback from Decision. Speak only accepted replies. Take upstream's correction loop and route only its final `answer` through `reply`. |
 | `app/realtime.js` | Defer socket creation, share event listeners and handle Foundry refusals | Authenticate in main before opening WSS, without rewriting the tool loop | Preserve generations, complete response validation, cancellation and screen binding |
 | `app/bar.js` | Stop playback on reset and suppress mic blocks during playback and review | Do not hear a reply as a new instruction | Keep the 5-second watchdog running |
 | `app/setup.js` | Skip mic, redirect dormant steps, omit voice indicators, start after renderer overlays load | No voice onboarding or legacy services, even on resume | Check navigation in both directions and first paint |
 | `app/settings.js` | Filter the model list by `prefs.deployments` | Only show models that passed the last saved check | Preserve the filter and enforce it independently in main |
-| `bin/opensky-cli.js` | Return an unsupported message instead of launching `app/headless/cli.js` | Upstream CLI has separate provider selection | Keep entry point closed; retain upstream source and fixtures |
+| `bin/opensky-cli.js` | Keep upstream's connection setup (address timeout, system certificates), then return an unsupported message instead of launching `app/headless/cli.js` | Upstream CLI has separate provider selection | Keep entry point closed; retain upstream's lines above the call, its source and fixtures |
 | `package.json` | Route `pack`, `dist`, `smoke` to fork scripts; retain `smoke:upstream`; remove Linux build command | Normal entry points must target the fork | Keep upstream build table as builder input; review script changes |
-| `scripts/verify-package.js` | Select Tomputer helper verification for its manifest; keep source, ASAR, private-file, executable and Koffi checks | Verify the exact controls helper and reject local servers instead of requiring them | Preserve all shared checks and upstream's own program checks |
+| `scripts/verify-package.js` | Select Tomputer helper verification for its manifest; keep source, ASAR, private-file, executable and Koffi checks. Skip local servers, their Windows on ARM copies and the `servers:arm64` warning for Tomputer. | Verify the exact controls helper and reject local servers instead of requiring them | Preserve all shared checks and upstream's own program checks |
 | `test/connection-save.test.js`, `test/keyboard-approval.test.js`, `test/setup-voice.test.js`, `test/typed-command.test.js`, `test/windows-handover.test.js` | Inject `test/tomputer/upstream.js` through the existing mock maps | Preserve upstream behavior tests for fake clients and simulated voice without enabling them in the app | No assertion changes or production bypasses. Run these and the real fork policy tests. |
 | `app/setup-preload.js` | `"foundry"` added to the `invoke` allowlist | Setup's Foundry screen talks to the main process through one narrow channel | Take upstream, re-add the line |
 | `app/setup.html` | `<script src="tomputer/catalog.js">` after `ai.js`; `<script src="tomputer/setup.js">` after `setup.js` | Load the overlays after the upstream scripts they extend | Take upstream, re-add both lines in the same order |
@@ -107,6 +107,9 @@ These are done from fork files, so upstream can change the code underneath. `hoo
 - `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` still describe upstream Opensky's releases.
 - `README.md` below the notice describes Opensky.
 - No interactive sign-in yet: the Azure CLI is the broker. See [docs/tomputer/FOUNDRY.md](docs/tomputer/FOUNDRY.md).
+- **Sync of 2026-12-28 not yet run on the desktop.** `npm run smoke` and the live checks (`check-foundry`, `check-voice`, `check-decision`) were not run: the automated sync opens no windows, microphone or paid calls. Run them before merging.
+- **Proxy for GPT Realtime.** Upstream's `Live` socket follows the system proxy, but `app/tomputer/realtime.js` opens its own with plain `ws`. Behind a proxy-only network, chat, MAI and Decision work and GPT Realtime doesn't.
+- **`npm audit signatures`** fails against the approved npm feed proxy ("found no dependencies to audit that were installed from a supported registry"). `npm audit` reports no vulnerabilities.
 
 ## Upstream changes adopted or skipped
 
@@ -114,6 +117,12 @@ Newest first. One line per upstream change that mattered, with the upstream comm
 
 | Date | Upstream | Decision | Notes |
 | --- | --- | --- | --- |
+| 2026-12-28 | Everything up to `97a7d15` (0.9.12–0.9.19, #665–#1029) | Adopted | Merge on `sync/upstream-2026-12-28`, for review. Conflicts in `app/main.js`, `app/chat-completions.js`, `app/setup.js`, `bin/opensky-cli.js`, `scripts/verify-package.js` and `test/typed-command.test.js`, resolved by the table above. |
+| 2026-12-28 | System certificates (#665) and system proxy (`app/proxy.js`, 0.9.13 #711) | Adopted | Foundry `fetch` in main now also trusts Windows' certificate store and follows the system proxy, like a browser. A company proxy that inspects TLS with a root it installed can then read Foundry traffic, including Entra tokens and screenshots (upstream SECURITY.md "Secure connections"). The Azure CLI broker is unchanged. Realtime: see open items. |
+| 2026-12-28 | Windows: screen pictures when Windows 11 26H2 refuses live video (#814), an app's rights before every input (#968), busy apps and one-window clicks (#811), keys for signs on every keyboard (#994), administrator apps (#827), helper details (#974) and other Windows input fixes | Adopted | Windows x64 behavior. The controls helper is rebuilt by `npm run pack` and `npm run dist`. |
+| 2026-12-28 | Accepting cookies counts as an ordinary click (#850), one correction for an unusable reply and other approval and Stop changes (#1008, #1009) | Adopted | Upstream guard and review logic, no fork changes. Review the cookie change: it removes one question. |
+| 2026-12-28 | Answer with an OpenAI key that may not stream (#1023), cut-off and refused replies (#1021, #681) | Adopted, inherited | `Foundry` extends `OpenAI`: the non-streaming retry goes through the same `signedFetch` and Responses address. Not yet run against Foundry. |
+| 2026-12-28 | ChatGPT sign-in, reasons and reconnect (#1025–#1027), Gemini and Google keys, Vercel (#1024), Whisper and private AI work (#1011, #996, #979), Windows on ARM servers (`servers:arm64`), CLI over SSH, macOS and Linux fixes | Skipped | Merged as code but unreachable: the fork's provider, local-model, packaging and CLI gates keep them off. |
 | 2026-12-23 | `ChatCompletions.ask`, `View.read` and `toggles` at `74d5ffc` | Adapted | Reuse the first bound view and normal final reply for a read-only MAI Decision experiment. No changes to the action or approval path. |
 | 2026-12-23 | Voice activity detector, bar audio worklet and GA `Live` at `74d5ffc` | Adapted | Manual Foundry MAI and GPT Realtime only. No local recognition, automatic listening, spoken approval or alternative providers. |
 | 2026-12-23 | Everything up to `74d5ffc` (0.9.11) | Adopted | Fork base. |

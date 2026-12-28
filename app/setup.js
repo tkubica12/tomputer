@@ -19,6 +19,7 @@ let prefs,
   download,
   wave;
 const mac = () => prefs.platform === "darwin";
+const micOff = () => ["settings", "restricted"].includes(prefs.permissions.mic);
 const here = () =>
   tr(
     mac()
@@ -100,8 +101,7 @@ const foot = (...right) =>
   h(
     ".foot.in.d3",
     null,
-    !(step === "welcome" || (single && step === start)) &&
-      round("back", tr("Back"), "back", goBack),
+    earlier() && round("back", tr("Back"), "back", goBack),
     h("span.gap"),
     ...right,
   );
@@ -127,7 +127,6 @@ const line = (state, title, detail, right) => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let start;
 function go(next, problem = "") {
   // tomputer: old shortcuts and resumed steps must not open other providers.
   if (
@@ -152,9 +151,13 @@ function after() {
   const list = path();
   go(list[at(step) + 1]);
 }
+// The page that Back leads to. One of the ways to connect an AI leads to all of
+// them. Anything else opened from Settings has nothing before it: the steps of
+// first-run setup were finished long ago.
+const earlier = () =>
+  place[step] || (single ? undefined : path()[at(step) - 1]);
 function goBack() {
-  if (place[step]) return go(trouble && step !== "voice" ? step : place[step]);
-  go(path()[at(step) - 1]);
+  go(earlier());
 }
 // The keys as they are printed, and as people say them.
 const signs = { "⌃": "control", "⌥": "option", "⌘": "command", "⇧": "shift" };
@@ -243,9 +246,7 @@ const screens = {
       return;
     }
     const linuxRetry = prefs.platform === "linux" && trouble === "mic";
-    const off =
-      (trouble === "mic" && !linuxRetry) ||
-      (mac() && ["settings", "restricted"].includes(prefs.permissions.mic));
+    const off = (trouble === "mic" && !linuxRetry) || micOff();
     const act = off ? micSettings : askMicrophone;
     const button = h(
       "button.micbig" + (off ? ".no" : ""),
@@ -430,7 +431,7 @@ const screens = {
     );
     const bar = h("i");
     const progress = h(".prog", { hidden: true }, bar);
-    const next = primary(tr("Continue"), after, { disabled: true });
+    const next = primary(tr("Use ChatGPT"), null, { disabled: true });
     show(
       copy(
         tr("Connecting ChatGPT"),
@@ -461,23 +462,43 @@ const screens = {
       if (!current()) return;
       sign.state("ok", tr("Signed in"));
       pick.state("go");
+      // Signing in again doesn't change the model somebody chose.
+      const chosen = prefs.models?.chatgpt;
       const best =
-        chatModels
-          .map((m) => models.find((x) => x.id === m.id))
+        [chosen, ...chatModels.map((m) => m.id)]
+          .map((id) => models.find((m) => m.id === id))
           .find(Boolean) || models[0];
       if (!best)
         throw Error("Your plan has no model that can see the screen yet.");
-      prefs = await sky.invoke("connect", {
-        connection: "chatgpt",
-        model: best.id,
-      });
-      if (!current()) return;
       pick.state("ok", modelName(best.id));
-      view.querySelector("h1").textContent = tr("ChatGPT is connected");
+      view.querySelector("h1").textContent = tr("ChatGPT is ready");
       $("sub").textContent = tr(
-        "Opensky picked {model}. You can change it in Settings.",
+        best.id === chosen
+          ? "Opensky keeps {model}. You can change it in Settings."
+          : "Opensky picked {model}. You can change it in Settings.",
         { model: modelName(best.id) },
       );
+      next.onclick = async () => {
+        if (!current() || next.disabled) return;
+        next.disabled = true;
+        next.textContent = tr("Checking…");
+        try {
+          const saved = await sky.invoke("connect", {
+            connection: "chatgpt",
+            model: best.id,
+          });
+          if (!current()) return;
+          if (!saved) {
+            next.disabled = false;
+            next.textContent = tr("Use ChatGPT");
+            return;
+          }
+          prefs = saved;
+          after();
+        } catch (error) {
+          if (current()) go("chatgpt", reason(error));
+        }
+      };
       next.disabled = false;
       next.focus();
     } catch (error) {
@@ -568,7 +589,9 @@ const screens = {
         next.textContent = tr("Continue while it downloads");
         next.onclick = use;
       } else {
-        const stopped = ["stopped", "failed", "changed"].includes(state.state);
+        const refused = state.state === "certificate";
+        const stopped =
+          refused || ["stopped", "failed", "changed"].includes(state.state);
         const resume = state.done > 0;
         model.state(
           stopped ? "no" : "",
@@ -576,7 +599,9 @@ const screens = {
         );
         if (stopped)
           $("sub").textContent = tr(
-            "The download stopped. What’s here is kept. Check your internet connection, then carry on.",
+            refused
+              ? "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network."
+              : "The download stopped. What’s here is kept. Check your internet connection, then carry on.",
           );
         next.textContent = tr(
           !room ? "Check again" : resume ? "Resume" : "Download",
@@ -666,21 +691,39 @@ const screens = {
       service = found;
       tag.replaceChildren(h("i.st.ok"), service.name);
       privacy();
-      choice = service.models[0];
+      const models = [...service.models];
+      choice = models[0];
+      // A new key for the same service doesn't change the model somebody chose.
+      if (
+        prefs.onboarded &&
+        prefs.model &&
+        models.some((m) => m.connection === prefs.provider)
+      ) {
+        choice = models.find(
+          (m) => m.connection === prefs.provider && m.id === prefs.model,
+        );
+        if (!choice)
+          models.push(
+            (choice = {
+              connection: prefs.provider,
+              id: prefs.model,
+              name: modelName(prefs.model),
+              detail: "The one you chose",
+            }),
+          );
+      }
       below.replaceChildren(
         choices(
           tr("Model"),
-          service.models.map((m, i) => ({
+          models.map((m, i) => ({
             value: m.connection + " " + m.id,
             title: m.name,
             detail: tr(m.detail),
-            badge: !i && service.models.length > 1 && tr("Suggested"),
+            badge: !i && models.length > 1 && tr("Suggested"),
           })),
           choice.connection + " " + choice.id,
           (value) => {
-            choice = service.models.find(
-              (m) => m.connection + " " + m.id === value,
-            );
+            choice = models.find((m) => m.connection + " " + m.id === value);
           },
         ),
       );
@@ -866,7 +909,9 @@ const screens = {
         if (!current()) return;
         named.hidden = false;
         named.value = "";
-        const visible = models.slice(0, 40);
+        // The same server again doesn't change the model somebody chose.
+        const had = root === prefs.customBaseUrl && prefs.models?.custom;
+        const visible = models.filter((m, i) => i < 40 || m.id === had);
         function showModels() {
           const first = visible.find((m) => m.sees !== false);
           if (!first)
@@ -875,7 +920,9 @@ const screens = {
             );
           tag.replaceChildren(h("i.st.ok"), tr("Connected"));
           key.hidden = true;
-          chosen = first.id;
+          chosen = (
+            visible.find((m) => m.id === had && m.sees !== false) || first
+          ).id;
           below.replaceChildren(
             choices(
               tr("Model"),
@@ -912,9 +959,10 @@ const screens = {
         showModels();
         save = async () => {
           const model = chosen;
-          const valid = begin(deferred && tr("Testing"));
+          const untested = deferred || visible.find((m) => m.id === model).busy;
+          const valid = begin(untested && tr("Testing"));
           try {
-            if (deferred) {
+            if (untested) {
               const checked = await sky.invoke(
                 "inspectServer",
                 root,
@@ -1275,21 +1323,25 @@ async function askMicrophone() {
   const permissions = await sky.invoke("permissions", "askMic");
   if (visit !== token) return;
   prefs = { ...saved, permissions };
-  if (mac() && prefs.permissions.mic !== "ready") return go("mic", "mic");
+  if (micOff() || (mac() && prefs.permissions.mic !== "ready"))
+    return go("mic", "mic");
   go("voice");
 }
 async function micSettings() {
   if (!prefs.voice) prefs = await sky.invoke("set", "voice", true);
-  await sky.invoke("permissions", "mic");
-  if (!mac()) go("voice");
+  prefs.permissions = await sky.invoke("permissions", "mic");
+  if (!mac() && !micOff()) go("voice");
 }
-// macOS doesn't tell apps about the switch, so look for it.
+// Neither macOS nor Windows tells apps about the switch, so look for it.
 async function watchMicrophone() {
   const mine = token;
   while (mine === token) {
     await pause(800);
     prefs = await sky.invoke("settings");
-    if (mine === token && mac() && prefs.permissions.mic === "ready")
+    if (
+      mine === token &&
+      (mac() ? prefs.permissions.mic === "ready" : !micOff())
+    )
       return go("voice");
   }
 }
@@ -1426,7 +1478,6 @@ sky.on((name, data) => {
   if (name === "prefs") prefs = data;
   else if (name === "go") {
     single = !!prefs?.onboarded && !["welcome", "mic"].includes(data);
-    start = data === "ai" ? "ai" : data;
     go(data);
   } else if (name === "heard") heard(data);
   else if (name === "pressed") pressed();
@@ -1483,7 +1534,6 @@ async function beginSetup() {
     prefs.onboarded &&
     !!wanted.step &&
     !["welcome", "mic"].includes(wanted.step);
-  start = wanted.step;
   const first = wanted.step || "welcome";
   go(screens[first] ? first : "welcome");
 }

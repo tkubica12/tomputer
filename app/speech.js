@@ -71,16 +71,27 @@ function noTranscript(client, pending) {
 const thinkingBlocks = 60;
 const onsetBlocks = 4;
 const previewBlocks = 15;
+// Early guesses read a clip again after each short gap. Past half a minute,
+// wait for the end instead. A room that never goes quiet can't record forever.
+const guessBlocks = 1500;
+const longestBlocks = 6000;
 // Less sound than this, without any words in it, wasn't somebody speaking.
 const briefBlocks = 15;
 // A computer that needs this many milliseconds for a clip has none to spare for
 // guesses that the next word throws away.
 const slow = 600;
+// Longer than a loud key. A sound like this needs an answer of its own, because
+// “no words” was only about what had been read by then: the noise before “stop”,
+// or the first half of it.
+const wordBlocks = 8;
+// After this many answers without words, it's a noise that goes on.
+const noiseAnswers = 3;
 // What belongs to the clip being spoken now.
 const clipState = [
   ...["parts", "active", "loud", "quiet", "attempts", "partialBlocks", "sound"],
-  "limit",
-  ...["pending", "partialRequest", "held", "wordless", "late", "skipPreviews"],
+  ...["limit", "overflow"],
+  ...["pending", "partialRequest", "held", "late", "skipPreviews"],
+  ...["blocks", "steady", "checked", "noises"],
 ];
 class Speech {
   // `working` says whether an earlier request is still under way.
@@ -118,13 +129,15 @@ class Speech {
     this.partialRequest = null;
   }
   // Turn what was said so far into text, and note how long that took.
-  async read(signal) {
+  async read(clip) {
     // Whisper can make up words for a clip that is only the room.
     if (!this.sound) return "";
     const started = performance.now();
     const audio = wave(Buffer.concat(this.parts), this.rate);
-    const text = await this.recognize(audio, signal);
-    this.took = performance.now() - started;
+    const text = await this.recognize(audio, clip.controller.signal, clip);
+    // A second reading of words that wait for the longer pause anyway says
+    // nothing about the time for a preview.
+    this.took = performance.now() - started - (clip.extraMs ?? 0);
     return text?.trim();
   }
   // Whether there's time to transcribe words while they're still being said.
@@ -141,12 +154,14 @@ class Speech {
     )
       return;
     const controller = new AbortController();
-    const request = { controller };
+    // Nobody waits for these words, so they're read once.
+    const request = { controller, preview: true };
+    const { blocks } = this;
     this.partialRequest = request;
-    this.read(controller.signal)
+    this.read(request)
       .then((text) => {
         if (this.partialRequest !== request) return;
-        this.heard(text);
+        this.heard(text || request.uncertain, blocks);
         if (text) this.onPartial(text);
       })
       .catch(() => {})
@@ -174,9 +189,15 @@ class Speech {
       signal.throwIfAborted();
       const { error, last } = pending;
       // A timed-out clip already used the full Whisper budget. Other failures
-      // get one more try.
-      if (error && (last || error.cause?.name === "TimeoutError")) throw error;
-      if (text || last) return text;
+      // get one more try, unless the words were in doubt: another attempt
+      // could hear a different instruction.
+      if (
+        error &&
+        (last || pending.uncertain || error.cause?.name === "TimeoutError")
+      )
+        throw error;
+      if (text) pending.rememberLanguage?.();
+      if (text || last || pending.uncertain) return text;
     }
     return this.recognize(audio, signal);
   }
@@ -184,8 +205,9 @@ class Speech {
   hear(last) {
     const controller = new AbortController();
     const pending = { controller, last };
+    const { blocks } = this;
     this.pending = pending;
-    pending.result = this.read(controller.signal)
+    pending.result = this.read(pending)
       .then(
         (text) => (pending.text = text),
         (error) => (pending.error = error),
@@ -193,7 +215,8 @@ class Speech {
       .then(() => {
         pending.settled = true;
         if (this.pending === pending) {
-          this.heard(pending.text);
+          if (!pending.error)
+            this.heard(pending.text || pending.uncertain, blocks);
           this.decide();
         }
         const clip = this.late.find((late) => late.pending === pending);
@@ -209,10 +232,22 @@ class Speech {
   get undecided() {
     return this.held && !this.wordless;
   }
-  heard(text) {
+  // No words in it so far, and nothing since then that could be one.
+  get wordless() {
+    return (
+      this.noises >= noiseAnswers ||
+      (this.noises > 0 && this.steady < this.checked)
+    );
+  }
+  // `blocks` is how much of the clip was read.
+  heard(speech, blocks) {
     if (!this.held) return;
-    this.wordless = !text;
-    if (!text) return;
+    // A command withheld because its language was unclear is still speech.
+    if (!speech) {
+      if (this.undecided) this.noises++;
+      this.checked = Math.max(this.checked, blocks);
+      return;
+    }
     this.held = false;
     this.interject();
   }
@@ -229,7 +264,8 @@ class Speech {
   // knows what was said. It could have been “stop”.
   arrive(clip) {
     this.late = this.late.filter((late) => late !== clip);
-    if (!clip.pending.text && !clip.pending.error) return;
+    if (!clip.pending.text && !clip.pending.error && !clip.pending.uncertain)
+      return;
     this.interject();
     this.submit(clip.audio, clip.pending);
   }
@@ -238,13 +274,14 @@ class Speech {
   decide() {
     if (this.quiet < this.pauseBlocks || this.loud) return;
     const { pending } = this;
-    if (!pending) return this.hear(true);
+    if (!pending)
+      return this.parts.length > guessBlocks ? undefined : this.hear(true);
     if (!pending.settled || pending.stale) return;
     const { text, error, last } = pending;
     if (text) {
       if (this.complete(text)) this.end();
     } else if (last || error?.cause?.name === "TimeoutError") this.end();
-    else this.hear(true);
+    else if (!pending.uncertain) this.hear(true);
   }
   end() {
     if (this.pending?.stale) this.discardTranscript();
@@ -271,11 +308,17 @@ class Speech {
     this.clear();
     for (const { pending } of this.late) pending.controller.abort();
     this.late = [];
+    // Set when the longest clip was sent while somebody was still talking. What
+    // they say until they pause belongs to it, so it can't replace it.
+    this.overflow = false;
   }
   clear() {
     this.discardTranscript();
     this.discardPartial();
-    this.held = this.wordless = false;
+    this.held = false;
+    // How long this clip is, where its last long sound was, how much of it was
+    // read without finding words, and how often.
+    this.blocks = this.steady = this.checked = this.noises = 0;
     this.partialBlocks = 0;
     this.sound = 0;
     this.skipPreviews = false;
@@ -289,7 +332,11 @@ class Speech {
   // Then keep only what stands out from it, and a moment before that. Twice the
   // level of the room is enough here, so that a soft first word stays.
   settle() {
+    const previous = this.limit;
     this.limit = this.room.limit;
+    // If the room was too quiet to start the clip, keep its opening words.
+    // A soft “do not” can be below twice the newly measured noise level.
+    if (this.room.floor <= previous) return;
     const clear = this.parts.map((data) => power(data) > this.room.floor * 4);
     const first = clear.findIndex((loud, i) => loud && clear[i + 1]);
     this.parts = this.parts.slice(first < 0 ? -14 : Math.max(0, first - 14));
@@ -300,7 +347,13 @@ class Speech {
     if (data.length !== this.rate / 25) return;
     const loud = this.room.loud(data, !this.active && !!this.recognize);
     this.parts.push(data);
-    if (!this.active) {
+    if (this.overflow) {
+      this.parts = this.parts.slice(-14);
+      this.quiet = loud ? 0 : this.quiet + 1;
+      if (this.quiet < thinkingBlocks) return;
+      this.overflow = false;
+      this.quiet = 0;
+    } else if (!this.active) {
       if (this.parts.length > 14) this.parts.shift();
       this.loud = loud ? this.loud + 1 : 0;
       if (this.loud >= onsetBlocks) {
@@ -311,6 +364,7 @@ class Speech {
         if (!this.held) this.start();
         this.parts = prefix;
         this.active = true;
+        this.blocks = onsetBlocks;
         this.partialBlocks = 0;
         this.sound = onsetBlocks;
         this.limit = this.room.limit;
@@ -318,6 +372,8 @@ class Speech {
     } else {
       if (this.room.limit > 2 * this.limit) this.settle();
       this.loud = loud ? this.loud + 1 : 0;
+      this.blocks++;
+      if (this.loud >= wordBlocks) this.steady = this.blocks;
       if (loud) this.sound++;
       const limit = this.recognize ? thinkingBlocks : this.pauseBlocks;
       // Ignore brief noises in the middle of a pause. Near the end there
@@ -335,7 +391,10 @@ class Speech {
         this.partialBlocks++;
         // Find out sooner whether to stop the work under way.
         const enough = this.undecided && this.quick ? 8 : previewBlocks;
-        if (this.partialBlocks >= enough) {
+        // Half a word often reads as none. A slow computer has no time for
+        // that, and hears the whole sound sooner if it waits for its end.
+        const cut = this.loud >= wordBlocks && this.took > slow;
+        if (this.partialBlocks >= enough && !cut) {
           this.partialBlocks = 0;
           this.startPartial();
         }
@@ -347,15 +406,17 @@ class Speech {
       if (
         this.recognize &&
         this.quiet === this.pauseBlocks - 7 &&
-        this.parts.length <= 150 &&
-        this.attempts < (this.took > slow ? 1 : 2)
+        (this.undecided || this.parts.length <= 150) &&
+        this.attempts < (this.took > slow ? 1 : this.undecided ? Infinity : 2)
       ) {
         this.attempts++;
         this.hear(false);
       }
-      if ((!loud && this.quiet >= limit) || this.parts.length >= 1500)
+      const paused = !loud && this.quiet >= limit;
+      if (paused || this.parts.length >= longestBlocks) {
         this.end();
-      else if (this.recognize) this.decide();
+        this.overflow = !paused;
+      } else if (this.recognize) this.decide();
     }
   }
 }

@@ -111,14 +111,17 @@ function verifyResources(
       throw Error("Missing application file: " + file);
   }
   if (electronPlatformName === "linux") {
-    if (!existsSync(join(root, "app.asar.unpacked", "app", "gnome-portal.py")))
-      throw Error(
-        "The GNOME desktop portal helper must be available to Python.",
-      );
+    for (const name of ["gnome-portal.py", "pipewire.py"])
+      if (!existsSync(join(root, "app.asar.unpacked", "app", name)))
+        throw Error(
+          "The GNOME desktop portal helper must be available to Python.",
+        );
     return;
   }
   // Voice must work on a computer with nothing else installed.
-  if (!tomputer) verifyPrograms(root, electronPlatformName, cpu);
+  const ported = tomputer
+    ? []
+    : verifyPrograms(root, electronPlatformName, cpu);
   const name = "koffi-" + electronPlatformName + "-" + cpu;
   const binding = join(
     root,
@@ -136,23 +139,28 @@ function verifyResources(
         ". Install dependencies on the target platform before packaging.",
     );
   if (electronPlatformName === "win32") {
-    for (const file of [
-      join(root, "..", "Opensky.exe"),
-      binding,
+    if (!tomputer && cpu === "x64" && ported.length < 2)
+      console.warn(
+        "Local AI will be slow on Windows for ARM. Run npm run servers:arm64 before a release.",
+      );
+    for (const [file, machine] of [
+      [join(root, "..", "Opensky.exe"), cpu],
+      [binding, cpu],
       ...(tomputer
         ? []
         : [
-            join(root, "llama", "llama-server.exe"),
+            [join(root, "llama", "llama-server.exe"), cpu],
             ...require("../app/whisper")
               .programs("win32", cpu)
-              .map((file) => join(root, "whisper", file)),
+              .map((file) => [join(root, "whisper", file), cpu]),
+            ...ported.map((file) => [join(root, file), "arm64"]),
           ]),
     ]) {
       const fd = openSync(file, "r");
       try {
         const header = Buffer.alloc(4096);
         const size = readSync(fd, header);
-        verifyMachine(header.subarray(0, size), cpu);
+        verifyMachine(header.subarray(0, size), machine);
       } catch (error) {
         throw Error(file + " - " + error.message);
       } finally {

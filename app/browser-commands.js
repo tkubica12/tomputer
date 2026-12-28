@@ -1,5 +1,5 @@
 const { browserURL } = require("./browser");
-const { withoutCommandPrefix } = require("./commands");
+const { local, spoken, withoutCommandPrefix } = require("./commands");
 const { cost } = require("./controls/cost");
 const { cleanName } = require("./controls/map");
 
@@ -8,13 +8,21 @@ const { cleanName } = require("./controls/map");
 function browserCommand(input) {
   const raw = withoutCommandPrefix(input.trimStart());
   const value = raw.trimEnd();
-  if (/^open\s+browser(?:\s+app)?(?:,?\s+please)?[.!?]*$/i.test(value)) return;
   if (!/^(?:(?:open|close)\s+)?browser\b/i.test(value)) return;
+  // A whole command can end like a sentence or say please, in any language.
+  // Only what someone types into a field gets long.
+  if (value.length <= 100) {
+    const step = local(value);
+    // That’s the usual browser, and a built-in command.
+    if (step?.action === "open" && step.text === "browser") return;
+    if (spoken(value) === "close browser") return { action: "close" };
+  }
   const invalid = { action: "invalid" };
-  if (/^close\s+browser$/i.test(value)) return { action: "close" };
   const open = /^open\s+browser\s+(.+)$/iu.exec(value);
   if (open) {
-    const url = browserURL(open[1]);
+    // An address has no spaces, so what follows one isn't part of it.
+    const polite = /^(\S+?),?\s+please[.!]?$/i.exec(open[1]);
+    const url = browserURL(polite?.[1] ?? open[1]);
     return url ? { action: "open", url } : invalid;
   }
   // Only an explicit prefix scopes the search. Names such as “Sign in”

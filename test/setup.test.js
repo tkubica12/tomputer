@@ -90,6 +90,20 @@ test("keys that macOS keeps for itself are never offered", async () => {
   assert.equal(await hotkey.start(), "Alt+Space");
 });
 
+test("a digit that needs Shift is never saved as a shortcut on a Mac", async () => {
+  const keys = keyboard();
+  const hotkey = new Hotkey(keys, () => {}, {
+    platform: "darwin",
+    run: apple({}),
+    needsShift: (digit) => digit === "1",
+  });
+  await hotkey.start("Control+K");
+  hotkey.pause();
+  assert.equal((await hotkey.change("Control+1")).error, "unsuitable");
+  assert.deepEqual([...keys.held.keys()], ["Control+K"]);
+  assert.deepEqual(await hotkey.change("Control+2"), { value: "Control+2" });
+});
+
 test("changing the shortcut keeps the old one until the new one works", async () => {
   const keys = keyboard(["Control+K"]);
   const hotkey = new Hotkey(keys, () => {}, { platform: "win32" });
@@ -209,6 +223,7 @@ async function shortcutPage(platform = "win32", save) {
     tr,
     refresh() {},
     closeSheet() {},
+    stopListening() {},
     fail: assert.fail,
     sky: {
       async invoke(channel, action, value) {
@@ -227,9 +242,11 @@ async function shortcutPage(platform = "win32", save) {
     page,
   );
   page.openSettings("shortcut");
-  const press = (code, modifiers = { altKey: true }) =>
+  // On a US keyboard, unless keyCode says what the key types on another one.
+  const press = (code, modifiers = { altKey: true }, keyCode) =>
     listeners.get("keydown")({
       code,
+      keyCode: keyCode ?? code.replace(/^(?:Key|Digit)/, "").charCodeAt(0),
       ...modifiers,
       preventDefault() {},
       stopPropagation() {},
@@ -301,6 +318,39 @@ test("saving replacement keys ends shortcut recording without cancelling", async
   assert(!listeners.has("keydown"));
 });
 
+test("a new shortcut uses the letter on the key, not its place", async () => {
+  for (const [code, keyCode, key] of [
+    ["KeyQ", 81, "Q"],
+    // The same places on a French, a German and a Dvorak keyboard.
+    ["KeyQ", 65, "A"],
+    ["KeyY", 90, "Z"],
+    ["KeyY", 70, "F"],
+    // M is beside L on a French one, and 0 is left of 1 on a Hungarian one.
+    ["Semicolon", 77, "M"],
+    ["Backquote", 48, "0"],
+    // An input method can hide the key.
+    ["KeyK", 229, "K"],
+    ["Digit1", 229, "1"],
+    ["Space", 229, "Space"],
+    ["Space", 32, "Space"],
+    ["F5", 116, "F5"],
+    ["ArrowUp", 38, "Up"],
+    ["Enter", 13, "Enter"],
+    // It waits for another key if there’s no letter or digit on this one, or if
+    // it’s on the number pad.
+    ["KeyM", 188],
+    ["Digit0", 192],
+    ["Numpad1", 49],
+  ]) {
+    const { buttons, press, keys, actions } = await shortcutPage();
+    await buttons.Change();
+    await press(code, { altKey: true }, keyCode);
+    const label = code + " " + keyCode;
+    assert.deepEqual([...keys.held.keys()], key ? ["Alt+" + key] : [], label);
+    assert.deepEqual(actions, key ? ["record", "change"] : ["record"], label);
+  }
+});
+
 const body = Buffer.from("synthetic model ".repeat(64));
 const item = {
   url: "https://example.com/model",
@@ -316,7 +366,10 @@ function reply(data, status = 200) {
 test("a stopped download continues where it was and is checked before use", async (t) => {
   const file = path.join(folder(t), "model");
   await assert.rejects(
-    download(item, file, { request: async () => reply(body.subarray(0, 100)) }),
+    download(item, file, {
+      delay: async () => {},
+      request: async () => reply(body.subarray(0, 100)),
+    }),
     { kind: "stopped" },
   );
   assert.equal(fs.existsSync(file), false);
@@ -329,6 +382,124 @@ test("a stopped download continues where it was and is checked before use", asyn
   });
   assert.equal(range, "bytes=100-");
   assert.deepEqual(fs.readFileSync(file), body);
+});
+
+test("a download carries on by itself after the connection drops", async (t) => {
+  const file = path.join(folder(t), "model");
+  const ranges = [],
+    waits = [];
+  // Every connection drops, and the server is away for a moment in between.
+  const answers = [
+    () => reply(body.subarray(0, 300)),
+    () => reply("busy", 503),
+    () => {
+      throw Error("offline");
+    },
+    () => reply(body.subarray(300, 700), 206),
+    () => reply(body.subarray(700), 206),
+  ];
+  await download(item, file, {
+    delay: async (ms) => waits.push(ms),
+    request: async (_, { headers }) => {
+      ranges.push(headers.Range);
+      return answers.shift()();
+    },
+  });
+  assert.deepEqual(fs.readFileSync(file), body);
+  assert.deepEqual(ranges, [
+    undefined,
+    "bytes=300-",
+    "bytes=300-",
+    "bytes=300-",
+    "bytes=700-",
+  ]);
+  // Something new arrived, so it starts over with the short wait.
+  assert.equal(waits[3], waits[0]);
+  assert(waits[0] < waits[1] && waits[1] < waits[2]);
+});
+
+test("a download gives up when nothing more arrives, and at once when nothing ever did", async (t) => {
+  for (const [first, kind, count] of [
+    [100, "stopped", 5],
+    [0, "stopped", 1],
+  ]) {
+    const file = path.join(folder(t), "model");
+    let calls = 0;
+    await assert.rejects(
+      download(item, file, {
+        delay: async () => {},
+        request: async () => {
+          if (++calls === 1 && first) return reply(body.subarray(0, first));
+          throw Error("offline");
+        },
+      }),
+      { kind },
+    );
+    assert.equal(calls, count);
+    assert.equal(fs.statSync(file + ".part").size, first);
+  }
+  // A refusal isn't a dropped connection.
+  let calls = 0;
+  await assert.rejects(
+    download(item, path.join(folder(t), "model"), {
+      delay: async () => {},
+      request: async () =>
+        ++calls === 1 ? reply(body.subarray(0, 100)) : reply("gone", 404),
+    }),
+    { kind: "failed" },
+  );
+  assert.equal(calls, 2);
+});
+
+test("a connection that keeps bringing next to nothing doesn't go on forever", async (t) => {
+  const file = path.join(folder(t), "model");
+  let calls = 0;
+  await assert.rejects(
+    download({ ...item, size: 1e6 }, file, {
+      delay: async () => {},
+      request: async () => {
+        calls++;
+        return reply(Buffer.alloc(10), calls === 1 ? 200 : 206);
+      },
+    }),
+    { kind: "stopped" },
+  );
+  assert.equal(calls, 5);
+});
+
+test("a download whose server can’t be verified says so at once", async (t) => {
+  const file = path.join(folder(t), "model");
+  let calls = 0;
+  await assert.rejects(
+    download(item, file, {
+      delay: async () => {},
+      request: async () => {
+        if (++calls === 1) return reply(body.subarray(0, 100));
+        const cause = { code: "SELF_SIGNED_CERT_IN_CHAIN" };
+        throw Object.assign(TypeError("fetch failed"), { cause });
+      },
+    }),
+    { kind: "certificate" },
+  );
+  assert.equal(calls, 2, "trying again can’t help");
+  assert.equal(fs.statSync(file + ".part").size, 100);
+});
+
+test("cancelling while a download waits to carry on ends it", async (t) => {
+  const controller = new AbortController();
+  let calls = 0;
+  const file = path.join(folder(t), "model");
+  const running = download(item, file, {
+    signal: controller.signal,
+    request: async () => {
+      calls++;
+      setTimeout(() => controller.abort(), 20);
+      return reply(body.subarray(0, 100));
+    },
+  });
+  await assert.rejects(running, { kind: "cancelled" });
+  assert.equal(calls, 1);
+  assert.equal(fs.statSync(file + ".part").size, 100);
 });
 
 test("a changed download is thrown away, and cancelling keeps what arrived", async (t) => {
@@ -391,15 +562,27 @@ test("only the expected program leaves the ChatGPT connector's package", async (
   assert.equal(fs.existsSync(path.join(dir, "../outside")), false);
   fs.writeFileSync(archive, tar([["package/other", Buffer.from("x")]]));
   await assert.rejects(extract(archive, wanted, output), { kind: "changed" });
+  // A full disk is no trouble with the connection. Nothing half-written stays.
+  fs.writeFileSync(archive, tar([[wanted, Buffer.from("program")]]));
+  fs.rmSync(output, { force: true });
+  t.mock.method(fs, "writeSync", () => {
+    throw Object.assign(Error("no space left on device"), { code: "ENOSPC" });
+  });
+  await assert.rejects(extract(archive, wanted, output), { kind: "space" });
+  assert.deepEqual(fs.readdirSync(path.dirname(output)), [
+    path.basename(archive),
+  ]);
 });
 
-// Only the network is replaced. Exercise the installer on both package layouts.
+// Only the network is replaced. Exercise the installer on every package layout.
 for (const [platform, arch, target, ext] of [
   ["win32", "x64", "x86_64-pc-windows-msvc", ".exe"],
   ["darwin", "arm64", "aarch64-apple-darwin", ""],
+  ["linux", "x64", "x86_64-unknown-linux-musl", ""],
+  ["linux", "arm64", "aarch64-unknown-linux-musl", ""],
 ])
   test(
-    platform + " connector installs and repairs the desktop host",
+    platform + "-" + arch + " connector installs and repairs the desktop host",
     async (t) => {
       const dir = folder(t);
       const cli = "codex" + ext,
@@ -431,7 +614,7 @@ for (const [platform, arch, target, ext] of [
                   fs.writeFileSync(archive, source);
                 },
               }
-            : require(name),
+            : require(name.replace(/^\.\//, "../app/")),
         { platform, arch },
       );
       const { useConnectorFolder, installConnector, connectorPath } =
@@ -491,6 +674,7 @@ test("a stopped model download says so and keeps its place", async (t) => {
     folder: folder(t),
     server: { available: () => true, close() {} },
     changed: ({ state, done }) => states.push([state, done]),
+    delay: async () => {},
     request: async (url) => {
       assert.match(url, /^https:\/\/huggingface\.co\/Qwen\//);
       const response = new Response(Buffer.alloc(50));
@@ -509,9 +693,11 @@ test("cancelling the local model waits for cleanup and resumes the same file", a
   const device = new OnDevice({
     folder: folder(t),
     server: { available: () => true },
+    delay: async () => {},
     request: async (_, { headers, signal }) => {
       ranges.push(headers.Range);
-      if (headers.Range) return reply(body.subarray(50, 80), 206);
+      if (ranges.length === 2) return reply(body.subarray(50, 80), 206);
+      if (headers.Range) return reply("gone", 404);
       return {
         status: 200,
         body: (async function* () {
@@ -531,7 +717,7 @@ test("cancelling the local model waits for cleanup and resumes the same file", a
   assert.equal(device.state().state, "idle");
   assert.equal(device.state().done, 50);
   await device.download();
-  assert.deepEqual(ranges, [undefined, "bytes=50-"]);
+  assert.deepEqual(ranges, [undefined, "bytes=50-", "bytes=80-"]);
   assert.equal(device.state().done, 80);
 });
 
@@ -624,15 +810,75 @@ test("every problem names a way forward", () => {
     ["Check your microphone", "openai", "microphone", "mic"],
     ["Allow Accessibility in Settings", "openai", "access", "setup:access"],
     ["Sign in with ChatGPT", "chatgpt", "signedOut", "setup:chatgpt"],
+    [
+      "This model needs a newer Codex CLI. Update Codex and try again.",
+      "chatgpt",
+      "outdated",
+      "setup:chatgpt",
+    ],
     ["usage limit reached", "chatgpt", "limit", "setup:ai"],
     ["Check your OpenAI API key.", "openai", "key", "setup:key"],
+    // The page for keys only knows the services. This one goes with an address.
+    ["Check your Custom gateway API key.", "custom", "key", "setup:server"],
     ["fetch failed", "openai", "offline", "retry"],
+    // The service answered, or took the request and then didn't. Neither the
+    // internet nor the key has to do with it.
+    ["OpenAI returned 503.", "openai", "failed", "retry"],
+    ["Custom gateway returned 500.", "custom", "failed", "retry"],
+    ["{provider} timed out. Try again.", "deepseek", "failed", "retry"],
+    ["{provider} timed out. Try again.", "custom", "server", "retry"],
+    [
+      "OpenAI Realtime is temporarily unavailable. Try again shortly.",
+      "api",
+      "failed",
+      "retry",
+    ],
+    ["OpenAI Realtime refused the connection.", "api", "failed", "retry"],
+    [
+      "Gemini Live is temporarily unavailable. Try again shortly.",
+      "gemini",
+      "failed",
+      "retry",
+    ],
+    ["Gemini Live refused the connection (500).", "gemini", "failed", "retry"],
+    [
+      "Gemini Live timed out. Start again to retry.",
+      "routerlive",
+      "failed",
+      "retry",
+    ],
+    ["Codex timed out during turn/start", "chatgpt", "failed", "retry"],
+    // Here, nothing got through.
+    ["Gemini Live connection timed out.", "gemini", "offline", "retry"],
+    [
+      "OpenAI Realtime connection timed out. Try again.",
+      "api",
+      "offline",
+      "retry",
+    ],
     ["fetch failed", "custom", "server", "retry"],
     ["fetch failed", "here", "onDevice", "retry"],
     ["Local server timed out", "here", "onDevice", "retry"],
     ["Connection refused", "here", "onDevice", "retry"],
     ["Download timed out", "here", "missing", "setup:local"],
     ["The local model is still downloading.", "here", "missing", "setup:local"],
+    // What the AI did wrong is for the AI. People get normal words.
+    ["Invalid region", "here", "unusable", "retry"],
+    ["Expected 1–8 actions", "chatgpt", "unusable", "retry"],
+    ["Expected 1–20 workflow steps.", "chatgpt", "other", "retry"],
+    // This can also be what somebody asked for.
+    ["Unsupported app", "custom", "impossible", "retry"],
+    ["The model sent an invalid response.", "openai", "unusable", "retry"],
+    ["No answer from this model.", "openrouter", "unusable", "retry"],
+    ["Invalid Gemini Live tool call.", "gemini", "unusable", "retry"],
+    ["Duplicate tool request.", "openrouter", "unusable", "retry"],
+    ["Duplicate tool request.", "chatgpt", "unusable", "retry"],
+    ["Duplicate or missing tool ID.", "api", "unusable", "retry"],
+    ["The completed call changed.", "api", "unusable", "retry"],
+    // Only somebody who runs the server can do something about it.
+    ["Duplicate tool request.", "custom", "sameId", "retry"],
+    ["Missing screen image.", "chatgpt", "unseen", "retry"],
+    ["No screen image from the desktop.", "here", "unseen", "retry"],
     ["Something else", "openai", "other", "retry"],
   ]) {
     const page = ask(message, connection);
@@ -641,9 +887,61 @@ test("every problem names a way forward", () => {
     assert.ok(page.left.label && page.title && page.text);
     assert.doesNotMatch(page.title + page.text, /\{|undefined/);
   }
+  // Linux has no page with a switch to open.
+  const deaf = trouble("Check your microphone", { platform: "linux", tr });
+  assert.deepEqual(deaf.right, { label: "Try again", act: "listen" });
   // After “no”, trying again asks the question again. It never just acts.
   assert.equal(unanswered("no", "send", tr).title, "Not sent");
   assert.equal(unanswered("timeout", "pay", tr).right.act, "carry");
+});
+
+test("a certificate that can’t be verified isn’t shown as a lost connection", () => {
+  const { tables } = require("../app/i18n");
+  const messages = Object.keys(tables.ko).filter((text) =>
+    text.includes("server certificate"),
+  );
+  assert.equal(messages.length, 3);
+  for (const original of messages)
+    for (const connection of ["openai", "gemini", "openrouter", "custom"])
+      for (const text of [original, tables.ko[original]]) {
+        const message = text.replace("{provider}", "Example");
+        const options = { connection, platform: "linux", tr, original };
+        const page = trouble(message, options);
+        assert.equal(page.text, message, connection);
+        assert.equal(page.right.act, "retry");
+      }
+});
+
+test("a problem with your own server is worded for it in every language", () => {
+  const { tables, translate } = require("../app/i18n");
+  for (const locale of ["en", ...Object.keys(tables)]) {
+    const tr = (text, values) => translate(locale, text, values);
+    const ask = (message) =>
+      trouble(message, { connection: "custom", platform: "linux", tr });
+    for (const message of [
+      "Custom gateway rate limit reached. Try again shortly.",
+      "Custom gateway needs more credits.",
+    ]) {
+      const { title, text } = ask(message);
+      assert.equal(title, tr("Your server reached its limit"));
+      assert.equal(
+        text,
+        tr(
+          "Check your credit there, or try again soon. Quick commands still work.",
+        ),
+      );
+    }
+    assert.equal(
+      ask("Custom gateway returned 503.").text,
+      tr("{service} isn’t answering. Try again soon.", {
+        service: tr("Your server"),
+      }),
+    );
+    assert.equal(
+      ask("Check your Custom gateway API key.").title,
+      tr("{service} didn’t accept your key", { service: tr("Your server") }),
+    );
+  }
 });
 
 test("a window can only store the settings it is meant to change", () => {

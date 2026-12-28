@@ -15,6 +15,10 @@ test("browser commands keep the older app launcher and unrelated requests intact
     "Open browser app",
     "open browser, please",
     "open my browser",
+    "open browser！",
+    "Browser öffnen",
+    "Browser öffnen.",
+    "OpenSky, Browser öffnen!",
     "find Browser in the menu",
     "type browser type Search = hi",
   ])
@@ -25,6 +29,11 @@ test("browser commands keep the older app launcher and unrelated requests intact
     ),
     { action: "open", url: "https://example.org/News?q=City" },
   );
+  for (const end of [", please", " please", ", please."])
+    assert.deepEqual(
+      browserCommand("open browser https://example.org/please" + end),
+      { action: "open", url: "https://example.org/please" },
+    );
   assert.deepEqual(browserCommand("Browser click   Find  flights"), {
     action: "click",
     name: "Find flights",
@@ -34,7 +43,28 @@ test("browser commands keep the older app launcher and unrelated requests intact
     name: "Search",
     text: "A = B  ",
   });
-  assert.deepEqual(browserCommand("close browser"), { action: "close" });
+  for (const phrase of [
+    "close browser",
+    "Close browser.",
+    "close browser, please!",
+    "close browser。",
+    "close browser .",
+    "Hey Opensky. Please close browser.",
+  ])
+    assert.deepEqual(browserCommand(phrase), { action: "close" }, phrase);
+});
+
+test("a long browser command is refused at once", () => {
+  const started = performance.now();
+  for (const start of ["close browser ", "browser type Search "])
+    assert.deepEqual(browserCommand(start + ".".repeat(100_000) + "x"), {
+      action: "invalid",
+    });
+  assert.deepEqual(
+    browserCommand("open browser x" + " ".repeat(100_000) + "x"),
+    { action: "invalid" },
+  );
+  assert.ok(performance.now() - started < 1000);
 });
 
 test("invalid browser requests never fall through or echo private details", () => {
@@ -57,6 +87,8 @@ test("invalid browser requests never fall through or echo private details", () =
     "browser type",
     "browser type Password = private",
     "close browser now",
+    "close browser now.",
+    "Browser öffnen private sample",
     "browser type Search =   ",
     "browser type PIN = a\u0000b",
     "browser type Search = " + "abc".repeat(1700),

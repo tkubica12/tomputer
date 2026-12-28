@@ -96,7 +96,12 @@ function refresh() {
   );
   panel.classList.toggle("listening", mode === "listening");
   panel.classList.toggle("heard", mode === "listening" && !!said);
-  input.hidden = !idle;
+  // An input method such as Korean only works in a field that has the
+  // keyboard. While typing is possible the field is there, only unseen.
+  const unseen = !idle && typable();
+  const back = input.hidden;
+  panel.classList.toggle("unseen", unseen);
+  input.hidden = !idle && !unseen;
   const hasReply = !$("sheet").hidden && $("sheet").dataset.kind === "reply";
   input.placeholder = lesson
     ? lesson.editor
@@ -135,6 +140,13 @@ function refresh() {
   $("go").setAttribute("aria-label", $("go").title);
   if (mode === "listening") wave.start();
   else wave.stop();
+  // The button that had the keyboard may just have gone.
+  const at = document.activeElement;
+  if (
+    (unseen || (idle && back && !open)) &&
+    (!at || at === document.body || at.closest("[hidden]"))
+  )
+    input.focus();
   fit();
 }
 function show(next, text = "") {
@@ -147,7 +159,9 @@ function show(next, text = "") {
   announce(next === "listening" ? tr("Listening") : text);
   refresh();
 }
-let updateRequest;
+let updateRequest,
+  // The button of a pause that Enter in the empty bar presses.
+  carryOn;
 function answerUpdate(action = "dismiss") {
   if (updateRequest === undefined) return;
   sky.send("next", action, updateRequest);
@@ -155,6 +169,7 @@ function answerUpdate(action = "dismiss") {
 }
 function closeSheet() {
   answerUpdate();
+  carryOn = undefined;
   $("sheet").hidden = true;
   $("sheet").dataset.kind = "";
   $("sheet").replaceChildren();
@@ -162,6 +177,7 @@ function closeSheet() {
 function openSheet(kind, ...nodes) {
   // A replacement can arrive without first closing the old sheet.
   answerUpdate();
+  carryOn = undefined;
   if (!$("settings").hidden) closeSettings();
   $("sheet").replaceChildren(...nodes.filter(Boolean));
   $("sheet").dataset.kind = kind;
@@ -192,15 +208,31 @@ function inline(text) {
           : part,
     );
 }
+// The same marks would only be noise to a screen reader.
+const withoutMarks = (text) =>
+  text
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/^[^\S\n]*#{1,6}[^\S\n]+/gm, "");
 function reply(text) {
-  const node = h(".reply", { tabindex: "0", dir: "auto", lang: input.lang });
+  const node = h(".reply", {
+    role: "region",
+    "aria-label": tr("Answer"),
+    tabindex: "0",
+    dir: "auto",
+    lang: input.lang,
+  });
   let list;
   for (const line of text.split("\n")) {
-    const item = /^\s*(?:([-*•])|\d+[.)])\s+(.+)/.exec(line);
+    // Numbers have room for two digits. A year at the start of a line is text.
+    const item = /^\s*(?:([-*•])|(\d{1,2})[.)])\s+(.+)/.exec(line);
     if (item) {
-      const kind = item[1] ? "ul" : "ol";
-      if (list?.localName !== kind) node.append((list = h(kind)));
-      list.append(h("li", null, ...inline(item[2])));
+      const [, bullet, number, content] = item;
+      const kind = bullet ? "ul" : "ol";
+      // A blank line or a bullet between two steps starts another list. Count
+      // on from the number in the reply, or every step would be number 1.
+      if (list?.localName !== kind)
+        node.append((list = h(kind, { start: number })));
+      list.append(h("li", null, ...inline(content)));
       continue;
     }
     list = null;
@@ -265,6 +297,7 @@ function notice({
     (left || right) && two(...buttons.filter(Boolean)),
   );
   updateRequest = request;
+  if (right?.act === "carry") carryOn = buttons[1];
   announce(title + ". " + text);
 }
 // Something to say when the bar has nothing else to show. It never covers a
@@ -308,7 +341,7 @@ function finish({ kind, text, notice: problem }) {
   if (kind === "reply") {
     show(voice ? "listening" : "idle");
     showReply(text);
-    return announce(text);
+    return announce(withoutMarks(text));
   }
   show("done", text);
   doneTimer = setTimeout(() => {
@@ -325,6 +358,7 @@ panel.onmouseleave = () => {
   refresh();
 };
 input.oninput = () => {
+  typing();
   refresh();
   if (!lesson && !prefs?.wayland && input.value.length === 1) sky.send("warm");
 };
@@ -361,19 +395,42 @@ function reset() {
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
+// Opening Settings ends listening and screen sharing, also when voice is
+// still connecting.
+function stopListening() {
+  if (!voice && starting !== version) return;
+  reset();
+  sky.send("stop");
+}
+let silent = false;
 async function startVoice(automatic, trialId) {
   const v = version;
   const session = await sky.invoke("voice", automatic, trialId);
   if (v !== version || !session) return;
   voice = true;
   show("listening");
-  const mic = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+  const mic = await navigator.mediaDevices
+    .getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+      },
+    })
+    .catch(() => null);
   if (v !== version) {
-    mic.getTracks().forEach((t) => t.stop());
+    mic?.getTracks().forEach((t) => t.stop());
     return;
   }
+  // No microphone is connected, or the system or another app keeps it. Opening
+  // the bar says so once. Later only somebody who asks to speak hears about it.
+  if (!mic) {
+    const known = automatic && silent;
+    silent = true;
+    sky.send("stop", ...(known ? [] : ["microphone"]));
+    return reset();
+  }
+  silent = false;
   stream = mic;
   function audioFailed() {
     if (v !== version) return;
@@ -420,8 +477,10 @@ async function startVoice(automatic, trialId) {
     try {
       await capture();
     } catch (error) {
-      // Cancelling one screen request leaves the microphone running.
-      if (error !== screenCancelled) throw error;
+      // Cancelling one screen request leaves the microphone running. So does a
+      // refusal by Windows. A request that needs the screen asks again, and
+      // then says what's wrong or gets a single picture.
+      if (error !== screenCancelled && error.message !== refused) throw error;
     }
   }
 }
@@ -437,7 +496,8 @@ $("command").onsubmit = async (e) => {
       input.value = "";
     }
     refresh();
-  } else if (lesson || prefs?.wayland || prefs?.voice === false) return;
+  } else if (carryOn) carryOn.onclick();
+  else if (lesson || prefs?.wayland || prefs?.voice === false) return;
   else if (voice) sky.send("stop");
   else await beginVoice();
 };
@@ -486,23 +546,42 @@ async function listenOnOpen() {
   waiting = true;
   await beginVoice(true);
 }
-// Typing instead of speaking goes into the bar and stops listening.
-function typeInstead(e) {
-  const paused = mode === "paused";
-  if (!waiting && !paused && !(mode === "listening" && !said)) return;
-  if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;
-  if (e.key === " " && e.target.closest?.("button")) return;
-  e.preventDefault();
-  if (paused) show("idle");
+// Typing instead of speaking goes into the bar and stops listening. Words that
+// were heard are already a request.
+const ended = () => ["paused", "done"].includes(mode);
+function typable() {
+  return (
+    $("settings").hidden &&
+    (waiting || ended() || (mode === "listening" && !said))
+  );
+}
+function typing() {
+  if (!typable()) return;
+  const quiet = ended() && !voice;
+  if (ended()) show("idle");
   // After a pause the microphone can still be on.
-  if (!paused || voice) {
+  if (!quiet) {
     reset();
     sky.send("stop");
   }
+}
+// A key pressed anywhere else in the bar, such as on Stop.
+function typeInstead(e) {
+  if (e.target === input || !typable()) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;
+  if (e.key === " " && e.target.closest?.("button")) return;
+  e.preventDefault();
+  typing();
   input.value += e.key;
   refresh();
   input.focus();
 }
+// A click on the words or the wave leaves the keyboard with the field.
+$("command").onmousedown = (e) => {
+  if (!panel.classList.contains("unseen") || e.target.closest("button")) return;
+  e.preventDefault();
+  input.focus();
+};
 closeReply.onclick = () => {
   if (closeReply.hidden || $("sheet").dataset.kind !== "reply") return;
   closeSheet();
@@ -521,6 +600,12 @@ document.onkeydown = (e) => {
     (e.target === input || e.target === $("go"))
   )
     return e.preventDefault();
+  // There is nothing to send while the field can't be seen.
+  if (e.key === "Enter" && e.target === input && mode !== "idle") {
+    e.preventDefault();
+    if (mode === "paused") $("carry").onclick();
+    return;
+  }
   // The practice buttons are in a separate window. Cross over only at
   // the ends of the idle bar, leaving the usual Tab order intact inside it.
   if (
@@ -552,6 +637,8 @@ document.onkeydown = (e) => {
   } else sky.send("hide");
 };
 const screenCancelled = Error("Cancelled");
+const refused =
+  "Opensky couldn’t see the screen. Check screen capture in Windows Settings.";
 function capture() {
   if (opening) return opening;
   if (display) return Promise.resolve();
@@ -565,7 +652,7 @@ function capture() {
         // The source can fail even when Windows already allows sharing.
         throw Error(
           prefs?.platform === "win32" && cause?.name === "NotReadableError"
-            ? "Opensky couldn’t see the screen. Check screen capture in Windows Settings."
+            ? refused
             : "Opensky couldn’t see the screen.",
           { cause },
         );

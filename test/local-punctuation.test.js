@@ -39,6 +39,26 @@ test("only sentence endings are ignored on complete local commands", () => {
   assert.equal(local("press ctrl+。"), undefined);
 });
 
+test("Spanish commands also accept the mark that opens an exclamation", () => {
+  for (const phrase of [
+    "Desplázate hacia abajo",
+    "Desplázate hacia arriba",
+    "Abre la calculadora",
+    "Abre el navegador",
+  ])
+    for (const language of ["es", "auto"]) {
+      assert.ok(local(phrase, language));
+      assert.deepEqual(local(`¡${phrase}!`, language), local(phrase, language));
+      // A transcript has already lost its last mark.
+      assert.deepEqual(local("¡" + phrase, language), local(phrase, language));
+    }
+  assert.equal(
+    local("¡Abre la calculadora y suma dos números!", "es"),
+    undefined,
+  );
+  assert.equal(local("type ¡Hola!").text, "¡Hola!");
+});
+
 test("number commands accept final marks without guessing an invalid selection", () => {
   assert.equal(numberCommand("show numbers？"), "show");
   assert.equal(numberCommand("Click 7。"), 7);
@@ -139,4 +159,69 @@ test("punctuation in workflow arguments never switches workflows or labels", asy
     { action: "expect", text: "继续？" },
     { action: "expect", text: "Continue?" },
   ]);
+});
+
+test("please after a workflow name is politeness, not part of the name", async (t) => {
+  const { actions, run } = saved(t);
+  await run('save workflow find page ["address bar"]');
+  for (const input of [
+    "find page, please",
+    "find page please",
+    "find-page, please.",
+    "Find Page Please!",
+    "find page , please",
+  ])
+    for (const voice of [false, true])
+      assert.equal(
+        await run("run workflow " + input, voice),
+        "Workflow complete",
+        input,
+      );
+  assert.equal(actions.length, 10);
+  // Two times please, a name that was joined on purpose and other words
+  // stay a name that nobody saved.
+  for (const input of ["find page please please", "find page-please", "please"])
+    await assert.rejects(run("run workflow " + input), /not found/, input);
+  for (const input of [
+    ", please",
+    "find page, please now",
+    "find page, thanks",
+  ])
+    await assert.rejects(run("run workflow " + input), /name and arguments/);
+  assert.equal(actions.length, 10);
+});
+
+test("a saved name that ends with please comes first", async (t) => {
+  const { actions, run } = saved(t);
+  await run('save workflow say ["next tab"]');
+  await run('save workflow say please ["address bar"]');
+  const pressed = async (text) => {
+    actions.length = 0;
+    await run(text);
+    return actions.map((step) => step.text).join();
+  };
+  const plain = await pressed("run workflow say");
+  const polite = await pressed("run workflow say-please");
+  assert.notEqual(plain, polite);
+  assert.equal(await pressed("run workflow say please"), polite);
+  assert.equal(await pressed("run workflow say please, please"), polite);
+  assert.equal(await pressed("run workflow say, please"), plain);
+});
+
+test("please never changes a typed value or deletes another workflow", async (t) => {
+  const { actions, run } = saved(t);
+  await run('save workflow note ["type {{text}}"]');
+  await run("run workflow note with yes, please");
+  await run("run workflow note with please");
+  await run("run workflow note please with tea please");
+  assert.deepEqual(
+    actions.map((step) => step.text),
+    ["yes, please", "please", "tea please"],
+  );
+  // Without the comma it could be the name of a workflow that isn't there.
+  await assert.rejects(run("delete workflow note please"), /not found/);
+  assert.equal(await run("list workflows"), "note");
+  await assert.rejects(run("delete workflow note, please", true), /Type/);
+  assert.equal(await run("delete workflow note, please."), "Deleted note");
+  assert.equal(await run("list workflows, please"), "No saved workflows");
 });

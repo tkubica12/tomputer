@@ -1,6 +1,6 @@
 // GNOME Wayland only lets an app see the screen or send input through the
 // desktop portal. One helper holds that session, so the person approves once.
-const { spawn: start } = require("node:child_process");
+const { spawn: start, execFileSync } = require("node:child_process");
 const path = require("node:path");
 
 const SILENT = 90000;
@@ -49,6 +49,42 @@ function needsX11Relaunch(env, argv, platform = process.platform) {
     !argv.includes("--stop") &&
     !argv.some((arg) => arg.startsWith("--ozone-platform="))
   );
+}
+
+// How big one unit of a window is on Hyprland, in the pixels of X11. Chromium
+// goes by GDK_SCALE, which is for GTK apps: Omarchy sets it to 2 on every
+// display, and it can't say 1.6. Hyprland knows. It leaves X11 windows as they
+// are with `force_zero_scaling`, and otherwise enlarges them itself.
+function hyprlandScale(env, exec = execFileSync) {
+  const { PATH, XDG_RUNTIME_DIR, HYPRLAND_INSTANCE_SIGNATURE } = env;
+  if (!HYPRLAND_INSTANCE_SIGNATURE) return null;
+  const ask = (...args) =>
+    JSON.parse(
+      exec("hyprctl", ["-j", ...args], {
+        encoding: "utf8",
+        timeout: 1000,
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { PATH, XDG_RUNTIME_DIR, HYPRLAND_INSTANCE_SIGNATURE },
+      }),
+    );
+  try {
+    const { bool, int } = ask("getoption", "xwayland:force_zero_scaling");
+    const unscaled = bool ?? int;
+    if (unscaled === undefined) return null;
+    if (!unscaled) return 1;
+    // All windows share one scale, so displays that differ can't all be right.
+    const [scale, ...others] = new Set(
+      ask("monitors").map((monitor) => monitor.scale),
+    );
+    return !others.length &&
+      Number.isFinite(scale) &&
+      scale >= 0.5 &&
+      scale <= 4
+      ? scale
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function relaunchX11(
@@ -189,10 +225,11 @@ class Portal {
     const file = path
       .join(__dirname, "gnome-portal.py")
       .replace("app.asar" + path.sep, "app.asar.unpacked" + path.sep);
-    const child = (this.child = this.spawn("/usr/bin/python3", ["-I", file], {
-      env,
-      stdio: ["pipe", "pipe", "pipe"],
-    }));
+    const child = (this.child = this.spawn(
+      "/usr/bin/python3",
+      ["-I", "-B", file],
+      { env, stdio: ["pipe", "pipe", "pipe"] },
+    ));
     this.gone = new Promise((resolve) => {
       child.once("close", resolve);
       child.once("error", resolve);
@@ -221,8 +258,8 @@ class Portal {
     );
     child.on("close", () =>
       ended(
-        /No module named|Namespace .* not available|no element/.test(problem)
-          ? "Install python3-gi, gir1.2-gst-plugins-base-1.0 and gstreamer1.0-pipewire."
+        /No module named|Namespace .* not available/.test(problem)
+          ? "Install python3-gi to control GNOME on Wayland."
           : ENDED,
       ),
     );
@@ -427,6 +464,7 @@ module.exports = {
   isGnomeWayland,
   usesX11Overlay,
   needsX11Relaunch,
+  hyprlandScale,
   portalDisplay,
   portalPoint,
   portalSource,

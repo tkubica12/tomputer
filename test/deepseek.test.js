@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DeepSeek, deepseekModels } = require("../app/deepseek");
+const { longPause } = require("../app/commands");
 const {
   availableKey,
   saveConfig,
@@ -268,7 +269,7 @@ test("DeepSeek must submit a fresh list when steps are missing or text", async (
   }
 });
 
-test("DeepSeek never corrects an invalid action or repeats a rejected call", async () => {
+test("DeepSeek gets one correction and never repeats a rejected call", async () => {
   for (const [steps, id, expected, count] of [
     [[], "new", /Expected 1–8 actions/, 2],
     [[], "first", /Duplicate tool request/, 2],
@@ -276,14 +277,14 @@ test("DeepSeek never corrects an invalid action or repeats a rejected call", asy
       [{ action: "scroll", effect: "none", dy: 4000 }],
       "new",
       /Invalid scroll amount/,
-      1,
+      2,
     ],
     ["[]", "new", /Expected 1–8 actions/, 2],
     [
       [{ action: "press", effect: "none", text: "f5" }],
       "new",
       /Unsupported shortcut/,
-      1,
+      2,
     ],
   ]) {
     const errors = [];
@@ -339,7 +340,7 @@ test("DeepSeek counts the correction toward the 20-round limit", async () => {
       error: (message) => errors.push(message),
     },
   ).ask("Wait for the page");
-  assert.deepEqual(errors, ["Paused after 20 steps."]);
+  assert.deepEqual(errors, [longPause]);
   assert.equal(calls, 20);
   assert.equal(actions, 19);
 });

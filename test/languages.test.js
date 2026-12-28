@@ -7,6 +7,7 @@ const {
   languageCatalog,
   languageInstructions,
   languageCode,
+  spokenStop,
   whisperLanguage,
 } = require("../app/languages");
 const phrases = require("../app/phrases.json");
@@ -94,6 +95,59 @@ test("every localized shortcut is exact in automatic and explicit language modes
     "मराठी 日本語 café!",
   );
   assert.equal(local("label مرحبا ١٢٣", "ar").text, "مرحبا ١٢٣");
+});
+
+test("a spoken stop works in every language of the phrasebook, and only alone", () => {
+  for (const [id, { stop, ...row }] of Object.entries(phrases)) {
+    assert.ok(stop?.length, id);
+    for (const word of [stop].flat()) {
+      assert.ok(spokenStop(word), id);
+      assert.ok(spokenStop(word.normalize("NFD").toUpperCase() + " 。"), id);
+      assert.equal(spokenStop(word + " and click"), false);
+      // It can't also be one of the commands.
+      assert.equal(local(word), undefined, word);
+    }
+    for (const other of [row.up, row.down, row.calculator, row.browser].flat())
+      assert.equal(spokenStop(other), false, other);
+  }
+});
+
+test("a spoken stop can be polite, addressed to Opensky or said twice", () => {
+  for (const text of [
+    // As Whisper writes them.
+    "Stop! Please",
+    "Stop, please.",
+    "Please stop",
+    "Please, stop listening.",
+    "Hey open sky, stop",
+    "Hey Opensky. Stop!",
+    "Could you stop listening",
+    "Can you please stop?",
+    "Stop, stop, stop!",
+    "Stop. Stop.",
+    "stop stop",
+    "Stop listening, stop listening.",
+    "¡Para, para!",
+    "停止停止",
+    "停止，停止。",
+  ])
+    assert.equal(spokenStop(text), true, text);
+  for (const text of [
+    "Please stop the video",
+    "Could you stop the music?",
+    "Don’t stop, please",
+    "Hey Opensky, don't stop",
+    "Stop, then stop the video",
+    "Stop stopping",
+    "Opensky, please",
+    "please",
+    "",
+    // Never slow, whatever a long recording turns into.
+    ".".repeat(5000) + "stop it",
+    "stop ".repeat(5000) + "it",
+    "!. ".repeat(5000) + "a",
+  ])
+    assert.equal(spokenStop(text), false, text.slice(0, 40));
 });
 
 test("Chinese commands accept either script without changing examples or matching fragments", () => {

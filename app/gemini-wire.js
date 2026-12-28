@@ -6,12 +6,44 @@ const { instructions } = require("./realtime");
 function prompt(preferences) {
   return (
     instructions +
-    "\nYou receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. Call desktop immediately without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence.\nUser preferences: " +
+    "\nYou receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. Call desktop immediately without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence. Opensky shows your replies only as text. It has no voice and plays no sound, so say that if the user can't hear you.\nUser preferences: " +
     (preferences || "")
   );
 }
 
+// What goes with the picture after a step.
+const nextStep =
+  "The screen after that step. Don’t repeat what the result says was sent. If nothing is left to do, answer in one short sentence. Otherwise do the next step.";
+// A spoken request whose answer Google lost. Its words are in the conversation.
+const spokenAgain =
+  "Your answer to what I just said got lost, and nothing was done. This is the screen now. Do what I asked.";
+
+// Whether the account has run out, by what the service says about an error. Its
+// words can hold private details, so nobody gets to see them.
+const usedUp = (reason) =>
+  /\b(?:402|429)\b|quota|rate.?limit|exhausted|credits/i.test(reason);
+const failure = (error) => ({
+  error: true,
+  limit: usedUp(
+    [error?.code, error?.status, error?.type, error?.message].join(" "),
+  ),
+});
+
 function google(key, model, preferences, tool = baseTool) {
+  // Realtime audio/video streams can be reordered. For a typed command and
+  // after a step, deliver the exact screen and the words together as an
+  // ordered user turn.
+  const turn = (text, data) => ({
+    clientContent: {
+      turns: [
+        {
+          role: "user",
+          parts: [{ inlineData: { mimeType: "image/jpeg", data } }, { text }],
+        },
+      ],
+      turnComplete: true,
+    },
+  });
   return {
     url:
       "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
@@ -20,7 +52,12 @@ function google(key, model, preferences, tool = baseTool) {
     setup: (handle) => ({
       setup: {
         model: "models/" + model,
-        generationConfig: { responseModalities: ["AUDIO"] },
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          // Otherwise a video frame counts for only 70 tokens, which is enough
+          // to follow what happens but too blurry to hit a small button.
+          mediaResolution: "MEDIA_RESOLUTION_HIGH",
+        },
         systemInstruction: { parts: [{ text: prompt(preferences) }] },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
@@ -49,29 +86,14 @@ function google(key, model, preferences, tool = baseTool) {
     image: (data) => ({
       realtimeInput: { video: { mimeType: "image/jpeg", data } },
     }),
-    // Realtime audio/video streams can be reordered. For a typed command,
-    // deliver the exact screen and prompt together as an ordered user turn.
-    text: (text, data) => [
-      {
-        clientContent: {
-          turns: [
-            {
-              role: "user",
-              parts: [
-                { inlineData: { mimeType: "image/jpeg", data } },
-                { text },
-              ],
-            },
-          ],
-          turnComplete: true,
-        },
-      },
-    ],
+    text: (text, data) => [turn(text, data)],
+    // Google shrinks a picture inside of a result to a thumbnail, without
+    // saying so. The next click then misses by far. So the results wait
+    // silently for the picture, which arrives in full as its own turn.
     results: (calls, data, finished = false) => {
-      if (finished) for (const call of calls) call.scheduling = "SILENT";
-      else
-        calls.at(-1).parts = [{ inlineData: { mimeType: "image/jpeg", data } }];
-      return [{ toolResponse: { functionResponses: calls } }];
+      for (const call of calls) call.scheduling = "SILENT";
+      const results = { toolResponse: { functionResponses: calls } };
+      return finished ? [results] : [results, turn(nextStep, data)];
     },
     read(e) {
       const content = e.serverContent;
@@ -101,7 +123,7 @@ function google(key, model, preferences, tool = baseTool) {
         calls: e.toolCall?.functionCalls,
         done:
           content?.turnComplete && content.interactionStatus !== "IN_PROGRESS",
-        error: !!e.error,
+        ...(e.error && failure(e.error)),
       };
     },
   };
@@ -167,7 +189,8 @@ function router(key, model, preferences, tool = baseTool) {
           return { delta: e.delta };
         case "response.done": {
           if (e.response.status === "cancelled") return { interrupted: true };
-          if (e.response.status !== "completed") return { error: true };
+          if (e.response.status !== "completed")
+            return failure(e.response.status_details?.error);
           const calls = e.response.output?.filter(
             (i) => i.type === "function_call",
           );
@@ -181,7 +204,7 @@ function router(key, model, preferences, tool = baseTool) {
           };
         }
         case "error":
-          return { error: true };
+          return failure(e.error);
         case "openrouter.session.cost":
           return { cost: e.cost_dollars };
         default:
@@ -190,4 +213,4 @@ function router(key, model, preferences, tool = baseTool) {
     },
   };
 }
-module.exports = { google, router };
+module.exports = { google, router, usedUp, nextStep, spokenAgain };

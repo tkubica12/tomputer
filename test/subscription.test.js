@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { Subscription } = require("../app/codex");
+const { longPause } = require("../app/commands");
 const { Speech } = require("../app/speech");
 const { endpoint } = require("../app/local-services");
 const { setImmediate: tick } = require("node:timers/promises");
@@ -12,6 +13,7 @@ class Mock {
     return true;
   }
   async request(method, p) {
+    if (method === "config/read") return { config: {} };
     this.messages.push({ method, p });
     if (method === "model/list")
       return { data: [{ model: "mock", inputModalities: ["audio", "image"] }] };
@@ -83,6 +85,74 @@ function catalog(data) {
     }
   };
 }
+test("the person's own Codex servers and instructions stay out of Opensky", async () => {
+  const mcp_servers = { notes: { command: "notes" }, "with.dot": {} };
+  let asked;
+  const { bot } = client(
+    class extends Mock {
+      async request(method, p) {
+        if (method !== "config/read") return super.request(method, p);
+        asked = p;
+        return { config: { mcp_servers } };
+      }
+    },
+  );
+  await bot.ready;
+  const { p } = bot.server.messages.find((m) => m.method === "thread/start");
+  // The same folder, so both see the same settings.
+  assert.equal(asked.cwd, p.cwd);
+  assert.deepEqual(p.config, {
+    agents: { enabled: false },
+    mcp_servers: { notes: { enabled: false }, "with.dot": { enabled: false } },
+  });
+  // null would bring back the ones in their settings.
+  assert.equal(p.developerInstructions, "");
+  bot.close();
+});
+test("an older Codex starts without the setting it doesn't know", async () => {
+  const { bot } = client(
+    class extends Mock {
+      async request(method, p) {
+        const result = await super.request(method, p);
+        if (method === "thread/start" && p.config.agents)
+          throw Error("invalid type: boolean `false`");
+        return result;
+      }
+    },
+  );
+  await bot.ready;
+  const starts = bot.server.messages.filter((m) => m.method === "thread/start");
+  assert.deepEqual(
+    starts.map(({ p }) => p.config),
+    [{ agents: { enabled: false }, mcp_servers: {} }, { mcp_servers: {} }],
+  );
+  assert.deepEqual(
+    { ...starts[0].p, config: 0 },
+    { ...starts[1].p, config: 0 },
+  );
+  assert.equal(bot.threadId, "test");
+  bot.close();
+});
+test("ChatGPT doesn't start while the person's own servers are unknown", async () => {
+  for (const reply of [
+    async () => undefined,
+    async () => {
+      throw Error("Unknown method");
+    },
+  ]) {
+    const { bot, events } = client(
+      class extends Mock {
+        request(method, p) {
+          return method === "config/read" ? reply() : super.request(method, p);
+        }
+      },
+    );
+    await assert.rejects(bot.ask("hello"), /Update the Codex CLI/);
+    assert(!bot.server.messages.some((m) => m.method === "thread/start"));
+    assert(!events.includes("frame"));
+    assert(bot.closed);
+  }
+});
 test("a malformed ChatGPT entry cannot hide a usable vision model", async () => {
   const vision = { model: "vision", inputModalities: ["image"] };
   for (const [serviceTiers, expected] of [
@@ -282,6 +352,33 @@ test("ChatGPT can inspect a region without input and acts on the new full frame"
   bot.close();
 });
 
+test("ChatGPT can correct a close-up that isn’t possible, but not twice in a row", async () => {
+  const full = screenshot("blue");
+  const region = { x: 300, y: 200, w: 150, h: 100 };
+  const zoom = { action: "zoom", ...region, effect: "none" };
+  const zooms = [];
+  const { bot, events } = client(Mock, {
+    frame: async () => full,
+    zoom: async (box) => {
+      zooms.push(box);
+      return { frame: full, image: screenshot("red"), region };
+    },
+  });
+  await bot.ask("Find the icon");
+  await bot.receive(desktopCall(1, { ...zoom, x: 900 }));
+  const { result } = bot.server.messages.at(-1);
+  assert.equal(result.success, false);
+  assert.match(result.contentItems[0].text, /Nothing ran.*at most 1000/);
+  assert.deepEqual(zooms, []);
+  await bot.receive(desktopCall(2, zoom));
+  assert.deepEqual(zooms, [region]);
+  await bot.receive(desktopCall(3, zoom));
+  await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
+  assert.deepEqual(zooms, [region]);
+  assert.deepEqual(events, []);
+  bot.close();
+});
+
 test("ChatGPT shows a changed screen again on the first unchanged wait only", async () => {
   const blue = screenshot("blue");
   const red = screenshot("red");
@@ -360,7 +457,7 @@ test("ChatGPT never deduplicates remote URLs or malformed data URLs", async () =
   }
 });
 
-test("ChatGPT drops interrupted control lookups and blocks overlapping tool calls", async () => {
+test("ChatGPT drops interrupted control lookups and sends no overlapping tool calls", async () => {
   for (const postAction of [false, true]) {
     const late = Promise.withResolvers();
     let observations = 0;
@@ -374,7 +471,11 @@ test("ChatGPT drops interrupted control lookups and blocks overlapping tool call
     await tick();
     assert.equal(observations, postAction ? 2 : 1);
     if (postAction) {
-      await assert.rejects(bot.receive({ ...tool, id: 2 }), /overlapping/);
+      await bot.receive({ ...tool, id: 2 });
+      const { id, result } = bot.server.messages.at(-1);
+      assert.deepEqual([id, result.success], [2, false]);
+      assert.match(result.contentItems[0].text, /^Not sent\. /);
+      await assert.rejects(bot.receive({ ...tool, id: 2 }), /Duplicate/);
       assert.deepEqual(events.filter(Array.isArray), [
         tool.params.arguments.steps,
       ]);
@@ -633,6 +734,33 @@ test("ChatGPT drops paused, corrected and stopped Whisper requests", async () =>
     }
   }
 });
+test("a ChatGPT model that can't hear says what helps, and which ones could", async () => {
+  const data = [
+    { model: "sees", inputModalities: ["image"] },
+    { model: "hears", inputModalities: ["image", "audio"] },
+  ];
+  const told = [];
+  const { bot } = client(catalog(data), {
+    model: "sees",
+    selected: (id, models) =>
+      told.push([id, models.map((m) => [m.id, m.audio])]),
+  });
+  await assert.rejects(bot.voiceReady(), {
+    message:
+      "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.",
+  });
+  assert.deepEqual(told, [
+    [
+      "sees",
+      [
+        ["hears", true],
+        ["sees", false],
+      ],
+    ],
+  ]);
+  bot.close();
+});
+
 test("an unavailable local server cannot switch ChatGPT back to uploading microphone audio", async () => {
   const { bot, events } = client(Mock, {
     localVoice: true,
@@ -684,22 +812,26 @@ for (const [bad, hint] of [
   });
 }
 
-test("a rejected app and shortcut share one correction, only on the first call", async () => {
+test("a wrong app or shortcut can be corrected, but not twice in a row", async () => {
   const app = { action: "open", effect: "none", text: "Firefox" };
   const key = { action: "press", effect: "none", text: "meta" };
   const click = { action: "click", effect: "none", x: 110, y: 450 };
-  for (const first of [app, click]) {
+  for (const usable of [[], [click]]) {
     const { bot, events } = client();
     await bot.ask("Find Firefox");
-    await bot.receive(desktopCall(1, first));
+    let id = 0;
+    for (const step of usable) await bot.receive(desktopCall(++id, step));
+    await bot.receive(desktopCall(++id, app));
+    const { result } = bot.server.messages.at(-1);
+    assert.match(result.contentItems[0].text, /Nothing ran.*Unsupported app/);
     await assert.rejects(
-      bot.receive(desktopCall(2, key)),
+      bot.receive(desktopCall(++id, key)),
       /Unsupported shortcut/,
     );
-    assert.deepEqual(
-      events,
-      first === click ? ["frame", [click], "frame"] : ["frame"],
-    );
+    assert.deepEqual(events, [
+      "frame",
+      ...usable.flatMap((step) => [[step], "frame"]),
+    ]);
   }
   const { bot, events } = client();
   await bot.ask("Find Firefox");
@@ -822,8 +954,9 @@ test("ChatGPT must specify the image region before anything can be copied", asyn
     });
     await bot.receive(desktopCall(2, region));
     assert.deepEqual(events, ["frame", [region], "frame"]);
+    await bot.receive(desktopCall(3, incomplete));
     await assert.rejects(
-      bot.receive(desktopCall(3, incomplete)),
+      bot.receive(desktopCall(4, incomplete)),
       /Invalid (position|region)/,
     );
     assert.deepEqual(events, ["frame", [region], "frame"]);
@@ -842,7 +975,9 @@ test("an out-of-range ChatGPT click can be corrected before dispatch only", asyn
   assert.deepEqual(events, ["frame"]);
   await bot.receive(desktopCall(2, fixed));
   assert.deepEqual(events, ["frame", [fixed], "frame"]);
-  await assert.rejects(bot.receive(desktopCall(3, bad)), /Invalid position/);
+  await bot.receive(desktopCall(3, bad));
+  await assert.rejects(bot.receive(desktopCall(4, bad)), /Invalid position/);
+  assert.deepEqual(events, ["frame", [fixed], "frame"]);
 
   let dispatched = 0;
   const failing = client(Mock, {
@@ -870,7 +1005,11 @@ test("a failed correction keeps overlapping ChatGPT actions blocked", async () =
     desktopCall(3, { action: "click", effect: "none", x: 10, y: 10 }),
   );
   await assert.rejects(failed, /Invalid position/);
-  await assert.rejects(overlap, /overlapping/);
+  await overlap;
+  assert.match(
+    bot.server.messages.at(-1).result.contentItems[0].text,
+    /^Not sent\. /,
+  );
   assert.deepEqual(events, ["frame"]);
 });
 test("a corrected text copy leaves earlier steps alone", async () => {
@@ -916,6 +1055,267 @@ test("a rejected ChatGPT copy cannot survive Stop or finish silently as Done", a
   );
   assert.deepEqual(events, ["frame", "frame"]);
 });
+test("an old Codex explains a model that ChatGPT refuses or it doesn't know", async () => {
+  const refusal =
+    '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-5.5\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}';
+  const limit = "You’ve hit your usage limit.";
+  const needed = /This model needs a newer Codex/;
+  for (const [outdated, message, shown] of [
+    [true, refusal, needed],
+    [true, "The model requires a newer version of Codex.", needed],
+    // Anything else keeps its own reason, and so does a current Codex.
+    [true, limit, limit],
+    [false, refusal, refusal],
+  ]) {
+    const { bot } = client(
+      class extends Mock {
+        outdated = outdated;
+      },
+    );
+    await bot.ask("hello");
+    const failed = {
+      method: "turn/completed",
+      params: {
+        threadId: "test",
+        turn: { id: "turn", status: "failed", error: { message } },
+      },
+    };
+    await assert.rejects(bot.receive(failed), (error) => {
+      if (shown === needed) assert.match(error.message, needed);
+      else assert.equal(error.message, shown);
+      return true;
+    });
+  }
+  for (const [outdated, shown] of [
+    [true, needed],
+    [false, /Select an available ChatGPT vision model/],
+  ]) {
+    const { bot, events } = client(
+      class extends Mock {
+        outdated = outdated;
+      },
+      { model: "gpt-6.1-terra" },
+    );
+    await assert.rejects(bot.ready, shown);
+    assert.match(events.at(-1), shown);
+  }
+});
+// Codex tries up to ten times and asks for the whole answer again. That can take
+// half a minute.
+test("a broken connection to ChatGPT shows, and no words show twice", async () => {
+  const shown = [];
+  const { bot, events } = client(Mock, { status: (text) => shown.push(text) });
+  await bot.ask("hello");
+  shown.length = 0;
+  const receive = (method, params) =>
+    bot.receive({
+      method,
+      params: { threadId: "test", turnId: "turn", ...params },
+    });
+  const lost = (attempt) =>
+    receive("error", {
+      willRetry: true,
+      error: {
+        message: `Reconnecting... ${attempt}/5`,
+        codexErrorInfo: {
+          responseStreamDisconnected: { httpStatusCode: null },
+        },
+      },
+    });
+  await receive("item/agentMessage/delta", { delta: "The answer " });
+  await lost(1);
+  await lost(2);
+  await receive("item/started", { item: { type: "reasoning" } });
+  await receive("item/started", { item: { type: "agentMessage" } });
+  await receive("item/agentMessage/delta", { delta: "The answer " });
+  await receive("item/agentMessage/delta", { delta: "is 42." });
+  assert.deepEqual(shown, [
+    "The answer ",
+    "Connecting to ChatGPT…",
+    "Connecting to ChatGPT…",
+    "Thinking…",
+    "The answer ",
+    "The answer is 42.",
+  ]);
+  // The last one also comes with the end of the turn, which says why.
+  await receive("error", { willRetry: false, error: { message: "Private" } });
+  await receive("turn/completed", {
+    turn: { id: "turn", status: "completed" },
+  });
+  assert.equal(shown.length, 6);
+  assert.equal(events.at(-1), "The answer is 42.");
+});
+// The reasons are what Codex 0.178.0 really sends. They can hold addresses and
+// request numbers, which nobody needs to read.
+test("a request that ChatGPT refuses explains itself in normal words", async () => {
+  const { trouble } = require("../app/trouble");
+  const http = (name, httpStatusCode) => ({ [name]: { httpStatusCode } });
+  const plan = /when your plan resets/;
+  const credits = /^Upgrade your plan or add credits/;
+  const silent = /isn’t answering/;
+  const refused = /^ChatGPT refused the request/;
+  for (const [codexErrorInfo, message, id, text] of [
+    [
+      "usageLimitExceeded",
+      "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 12:33 PM.",
+      "limit",
+      plan,
+    ],
+    [
+      "rateLimitExceeded",
+      "rate limit exceeded: Rate limit reached. Try again in 0.1s.",
+      "limit",
+      plan,
+    ],
+    [
+      http("responseTooManyFailedAttempts", 429),
+      "exceeded retry limit, last status: 429 Too Many Requests, request id: sample",
+      "limit",
+      plan,
+    ],
+    [
+      "usageLimitExceeded",
+      "Your workspace is out of credits. Ask your workspace owner to refill in order to continue.",
+      "limit",
+      credits,
+    ],
+    [
+      "usageLimitExceeded",
+      "You hit your spend cap set in your workspace. Increase your spend cap to continue.",
+      "limit",
+      credits,
+    ],
+    [
+      "usageLimitExceeded",
+      "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.",
+      "limit",
+      credits,
+    ],
+    [
+      "serverOverloaded",
+      "Selected model is at capacity. Please try a different model.",
+      "failed",
+      silent,
+    ],
+    [
+      "internalServerError",
+      "We’re currently experiencing high demand, which may cause temporary errors.",
+      "failed",
+      silent,
+    ],
+    [
+      http("responseTooManyFailedAttempts", 503),
+      "exceeded retry limit, last status: 503 Service Unavailable, request id: sample",
+      "failed",
+      silent,
+    ],
+    [
+      http("httpConnectionFailed", 403),
+      "unexpected status 403 Forbidden: <html><body>Sorry, you have been blocked</body></html>, url: https://chatgpt.com/backend-api/codex/responses, cf-ray: sample",
+      "refused",
+      refused,
+    ],
+    [
+      http("httpConnectionFailed", 404),
+      "unexpected status 404 Not Found: private, url: https://chatgpt.com/backend-api/codex/responses, request id: sample",
+      "other",
+      /^ChatGPT returned 404\. Check model availability\.$/,
+    ],
+    [
+      http("responseStreamConnectionFailed", null),
+      "Error while reading the server response: error decoding response body, request id: sample",
+      "offline",
+      /internet connection/,
+    ],
+    [
+      http("httpConnectionFailed", null),
+      "Connection failed: error sending request for url (https://chatgpt.com/backend-api/codex/responses)",
+      "offline",
+      /internet connection/,
+    ],
+    [
+      "other",
+      "stream disconnected before completion: error sending request",
+      "offline",
+      /internet connection/,
+    ],
+    // Before a turn, Codex answers a question of Opensky's with these.
+    [
+      undefined,
+      "workspace routing discovery failed",
+      "offline",
+      /internet connection/,
+    ],
+    [
+      undefined,
+      "failed to load workspace requirements: cloud config: request failed",
+      "offline",
+      /internet connection/,
+    ],
+    [
+      undefined,
+      "failed to load workspace requirements: cloud config: request failed (HTTP 503)",
+      "failed",
+      silent,
+    ],
+    [
+      undefined,
+      "failed to load workspace requirements: cloud config: request failed (HTTP 403)",
+      "refused",
+      refused,
+    ],
+    [
+      undefined,
+      "failed to load workspace requirements: invalid configuration at /home/sample/.codex/config.toml:4:23",
+      "refused",
+      /^Codex can’t read its own settings\. Correct config\.toml/,
+    ],
+    [
+      undefined,
+      "failed to load workspace requirements: invalid data",
+      "refused",
+      /^Codex can’t read its own settings/,
+    ],
+    // These say themselves what to do.
+    [
+      "badRequest",
+      "Invalid 'input': Ask for less.",
+      "other",
+      /^Invalid 'input': Ask for less\.$/,
+    ],
+    [
+      undefined,
+      "Something an older Codex says.",
+      "other",
+      /^Something an older Codex says\.$/,
+    ],
+  ]) {
+    const { bot } = client();
+    await bot.ask("hello");
+    const failed = {
+      method: "turn/completed",
+      params: {
+        threadId: "test",
+        turn: {
+          id: "turn",
+          status: "failed",
+          error: { message, codexErrorInfo },
+        },
+      },
+    };
+    await assert.rejects(bot.receive(failed), (error) => {
+      const page = trouble(error.message, {
+        connection: "chatgpt",
+        tr: (text) => text,
+      });
+      assert.equal(page.id, id, message);
+      assert.match(page.text, text, message);
+      assert.doesNotMatch(page.text, /https?:|request id|cf-ray|<html/);
+      return true;
+    });
+    bot.close();
+  }
+});
 test("a script that calls desktop passes the whole result on to ChatGPT", async () => {
   const { bot } = client();
   await bot.ask("play");
@@ -936,7 +1336,7 @@ test("a script that calls desktop passes the whole result on to ChatGPT", async 
     ["image", picture],
   ]);
 });
-test("ChatGPT can add a missing effect once, and nothing runs before that", async () => {
+test("ChatGPT can add a missing effect, and nothing runs before that", async () => {
   const { bot, events } = client();
   await bot.ask("show me the button");
   const box = { action: "box", x: 10, y: 10, w: 50, h: 50, text: "Here" };
@@ -955,9 +1355,11 @@ test("ChatGPT can add a missing effect once, and nothing runs before that", asyn
   );
   await bot.receive(call(2, [{ ...box, effect: "none" }]));
   assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
-  await assert.rejects(bot.receive(call(3, [box])), /invalid response/);
+  await bot.receive(call(3, [box]));
+  await assert.rejects(bot.receive(call(4, [box])), /invalid response/);
+  assert.deepEqual(events, ["frame", [{ ...box, effect: "none" }], "frame"]);
 });
-test("ChatGPT can correct an oversized batch once before any actions run", async () => {
+test("ChatGPT can correct an oversized batch before any actions run", async () => {
   const { bot, events } = client();
   await bot.ask("play");
   const moves = Array.from({ length: 8 }, () => ({
@@ -989,8 +1391,26 @@ test("ChatGPT can correct an oversized batch once before any actions run", async
     params: { ...tool.params, arguments: { steps: moves } },
   });
   assert.deepEqual(events, ["frame", moves, "frame"]);
-  await assert.rejects(bot.receive({ ...oversized, id: 3 }), /Expected 1–8/);
+  await bot.receive({ ...oversized, id: 3 });
+  await assert.rejects(bot.receive({ ...oversized, id: 4 }), /Expected 1–8/);
   assert.deepEqual(events, ["frame", moves, "frame"]);
+});
+test("ChatGPT gets a new correction after every plan that can run", async () => {
+  const { bot, events } = client();
+  const wrong = { action: "click", effect: "none", x: 1920, y: 10 };
+  const right = [100, 300, 500].map((x) => ({ ...wrong, x }));
+  await bot.ask("Click Save");
+  let id = 0;
+  for (const step of right) {
+    await bot.receive(desktopCall(++id, wrong));
+    assert.equal(bot.server.messages.at(-1).result.success, false);
+    await bot.receive(desktopCall(++id, step));
+    assert.equal(bot.server.messages.at(-1).result.success, true);
+  }
+  assert.deepEqual(events, [
+    "frame",
+    ...right.flatMap((step) => [[step], "frame"]),
+  ]);
 });
 test("local speech segmentation rejects short noises and sends a WAV after pause", () => {
   const clips = [];
@@ -1015,13 +1435,14 @@ test("local speech segmentation rejects short noises and sends a WAV after pause
 test("Fast requires an advertised tier and explicit selection", async () => {
   for (const [transport, speed, expected] of [
     [Fast, "priority", "priority"],
-    [Mock, "priority", undefined],
-    [Fast, "", undefined],
+    // Without a tier, Codex would use the one in the person's own settings.
+    [Mock, "priority", "default"],
+    [Fast, "", "default"],
   ]) {
     const { bot } = client(transport, { speed });
     await bot.ask("test");
     assert.equal(bot.server.messages.at(-1).p.serviceTierForTurn, expected);
-    assert.equal(bot.speech.pauseBlocks, expected ? 45 : 60);
+    assert.equal(bot.speech.pauseBlocks, expected === "priority" ? 45 : 60);
   }
 });
 
@@ -1031,4 +1452,20 @@ test("ChatGPT routes numbered Whisper commands locally", async () => {
   await bot.ask(null, "data:audio/wav;base64,AA==");
   assert.deepEqual(events, ["Local: Show numbers"]);
   assert(!bot.server.messages.some((m) => m.method === "turn/start"));
+});
+
+test("ChatGPT pauses after 20 rounds instead of calling it a failure", async () => {
+  const { bot, events } = client();
+  await bot.ask("play the game");
+  for (let id = 1; id <= 21; id++) {
+    const steps = [{ action: "click", effect: "none", x: id, y: 5 }];
+    const work = bot.receive({
+      ...tool,
+      id,
+      params: { ...tool.params, arguments: { steps } },
+    });
+    if (id <= 20) await work;
+    else await assert.rejects(work, { message: longPause });
+  }
+  assert.equal(events.filter(Array.isArray).length, 20);
 });

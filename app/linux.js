@@ -1,9 +1,12 @@
 // Linux input is deliberately unprivileged. Never interpolate a prompt into a shell.
 const { execFile, spawn } = require("node:child_process");
 const { homedir } = require("node:os");
+const { join } = require("node:path");
 const { gnome, isGnomeWayland } = require("./gnome");
 const { normalizeShortcut } = require("./commands");
+const { plainKeys } = require("./input-method");
 const { waylandCommands, scrollSteps } = require("./wayland");
+const { spareKeys } = require("./x11-keys");
 
 function run(file, args, stdin, signal) {
   signal?.throwIfAborted();
@@ -83,30 +86,103 @@ function chord(value) {
     throw Error("Unsupported shortcut");
   return { mods: parts.map((k) => modifiers[k]), key: symbols[key] || key };
 }
+// An app from Flatpak starts by its ID, from a folder that usually isn't on the
+// PATH. One is for everybody on this computer, the other for this person.
+const flatpak = (id) => ({ id });
+const flatpakFolders = ({
+  FLATPAK_SYSTEM_DIR: system = "/var/lib/flatpak",
+  XDG_DATA_HOME: data = join(homedir(), ".local/share"),
+  FLATPAK_USER_DIR: user = join(data, "flatpak"),
+}) => [system, user];
+// An app can have several names, in this order. Its package decides which one.
+const textEditors = [
+  ["gnome-text-editor"],
+  ["gedit"],
+  ["xed"],
+  ["mousepad"],
+  ["pluma"],
+  ["kwrite"],
+  ["kate"],
+  flatpak("org.gnome.TextEditor"),
+  flatpak("org.kde.kwrite"),
+];
 const apps = {
-  files: ["xdg-open", homedir()],
-  browser: ["xdg-open", "https://www.google.com"],
-  mail: ["xdg-email"],
-  calculator: ["gnome-calculator"],
-  calendar: ["gnome-calendar"],
-  notes: ["obsidian"],
-  chrome: ["chromium"],
-  music: ["spotify"],
-  spotify: ["spotify"],
-  slack: ["slack"],
-  camera: ["snapshot"],
-  settings: ["omarchy-menu"],
-  textedit: ["gnome-text-editor"],
-  notepad: ["gnome-text-editor"],
+  files: [["xdg-open", homedir()]],
+  browser: [["xdg-open", "https://www.google.com"]],
+  mail: [["xdg-email"]],
+  calculator: [
+    ["gnome-calculator"],
+    ["mate-calc"],
+    ["galculator"],
+    ["kcalc"],
+    flatpak("org.gnome.Calculator"),
+    flatpak("org.kde.kcalc"),
+  ],
+  calendar: [["gnome-calendar"], ["korganizer"], flatpak("org.gnome.Calendar")],
+  notes: [["obsidian"], flatpak("md.obsidian.Obsidian")],
+  chrome: [
+    ["google-chrome-stable"],
+    ["google-chrome"],
+    flatpak("com.google.Chrome"),
+    ["chromium-browser"],
+    ["chromium"],
+    flatpak("org.chromium.Chromium"),
+  ],
+  music: [["spotify"], flatpak("com.spotify.Client")],
+  spotify: [["spotify"], flatpak("com.spotify.Client")],
+  slack: [["slack"], flatpak("com.slack.Slack")],
+  discord: [["discord"], flatpak("com.discordapp.Discord")],
+  camera: [["snapshot"], ["cheese"], ["kamoso"], flatpak("org.gnome.Snapshot")],
+  settings: [["omarchy-menu"]],
+  textedit: textEditors,
+  notepad: textEditors,
 };
-const gnomeApps = { ...apps, settings: ["gnome-control-center"] };
-function launch(name, list = apps) {
-  if (!Object.hasOwn(list, name)) throw Error("Unknown Linux application");
-  const [bin, ...args] = list[name];
+const gnomeApps = { ...apps, settings: [["gnome-control-center"]] };
+// What a desktop comes with goes before the same kind of app from another one.
+const desktops = {
+  KDE: {
+    settings: "systemsettings",
+    calculator: "kcalc",
+    calendar: "korganizer",
+    camera: "kamoso",
+    textedit: "kwrite",
+    notepad: "kwrite",
+  },
+  "X-Cinnamon": {
+    settings: "cinnamon-settings",
+    textedit: "xed",
+    notepad: "xed",
+  },
+  XFCE: {
+    settings: "xfce4-settings-manager",
+    textedit: "mousepad",
+    notepad: "mousepad",
+  },
+  MATE: {
+    settings: "mate-control-center",
+    calculator: "mate-calc",
+    textedit: "pluma",
+    notepad: "pluma",
+  },
+};
+// omarchy-menu only exists on Omarchy. Other desktops have their own settings.
+function desktopApps(env) {
+  if (env.HYPRLAND_INSTANCE_SIGNATURE) return apps;
+  const desktop = (env.XDG_CURRENT_DESKTOP || "")
+    .split(":")
+    .find((name) => Object.hasOwn(desktops, name));
+  if (!desktop) return gnomeApps;
+  const list = { ...apps };
+  for (const [name, own] of Object.entries(desktops[desktop]))
+    // The settings of another desktop don't change this one.
+    list[name] = name === "settings" ? [[own]] : [[own], ...apps[name]];
+  return list;
+}
+function start([bin, ...args]) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: "ignore", detached: true });
-    child.once("error", () =>
-      reject(Error("Could not open " + bin + ". Is it installed?")),
+    child.once("error", (cause) =>
+      reject(Error("Could not open " + bin + ". Is it installed?", { cause })),
     );
     child.once("spawn", () => {
       child.unref();
@@ -114,25 +190,54 @@ function launch(name, list = apps) {
     });
   });
 }
+async function launch(name, list = apps) {
+  if (!Object.hasOwn(list, name)) throw Error("Unknown Linux application");
+  const choices = list[name].flatMap((choice) =>
+    choice.id
+      ? flatpakFolders(process.env).map((dir) => [
+          join(dir, "exports/bin", choice.id),
+        ])
+      : [choice],
+  );
+  let missing;
+  for (const choice of choices)
+    try {
+      return await start(choice);
+    } catch (error) {
+      // Only a missing program leads to the next name. Never start a second
+      // one after a program that exists has failed.
+      if (error.cause?.code !== "ENOENT") throw error;
+      missing ??= error;
+    }
+  // Name the one that people here know.
+  throw missing;
+}
 // Hyprland gives every new window the keyboard, fades windows out and lets the
 // mouse pick the one that gets the keys. The bar comes back during a request,
 // so it would take the keys, end up in the next picture and pause the request
-// when the mouse passes over it. These rules cover Opensky's own windows only.
+// when the mouse passes over it. It also draws a box around every window and
+// blurs what's behind it, over the whole screen for the one with the marks.
+// These rules cover Opensky's own windows only.
 // They live in the running compositor, never in a file, and a reload drops them.
 const barRules = `
 if not opensky_quiet then
-  local function rule(name, effects)
+  local function rule(name, title, effects)
     effects.name = name
-    effects.match = { title = "^Opensky$", xwayland = true }
+    effects.match = { title = title, xwayland = true }
     return hl.window_rule(effects)
   end
-  rule("opensky-steady", {
+  rule("opensky-look", "^Opensky( Overlay)?$", {
+    border_size = 0,
+    no_shadow = true,
+    no_blur = true,
+  })
+  rule("opensky-steady", "^Opensky$", {
     no_anim = true,
     no_follow_mouse = true,
     focus_on_activate = true,
     no_initial_focus = false,
   })
-  opensky_quiet = rule("opensky-quiet", { enabled = false, no_initial_focus = true })
+  opensky_quiet = rule("opensky-quiet", "^Opensky$", { enabled = false, no_initial_focus = true })
 end`;
 // The bar still gets the keyboard when somebody opens it, so this ends by itself.
 const quietBar = `${barRules}
@@ -149,7 +254,7 @@ if at and now and at.x >= now.at.x and at.y >= now.at.y
   hl.dispatch(hl.dsp.cursor.move({ x = at.x, y = at.y }))
 end`;
 
-function linux(env = process.env, exec = run) {
+function linux(env = process.env, exec = run, keys = spareKeys({ env })) {
   if (isGnomeWayland(env)) {
     const driver = gnome();
     return {
@@ -169,8 +274,10 @@ function linux(env = process.env, exec = run) {
     !env.WAYLAND_DISPLAY &&
     (!env.XDG_SESSION_TYPE || env.XDG_SESSION_TYPE === "x11"),
   );
+  // KDE Plasma, COSMIC and others on Wayland.
+  const unsupported = !hypr && Boolean(env.WAYLAND_DISPLAY);
   function supported() {
-    if (!hypr && env.WAYLAND_DISPLAY)
+    if (unsupported)
       throw Error("Input requires GNOME, Hyprland or an X11 session.");
   }
   async function dispatch(expr, ...options) {
@@ -305,8 +412,9 @@ function linux(env = process.env, exec = run) {
   return {
     hypr,
     x11,
+    unsupported,
     wayland: waylandCommands(env, exec),
-    launch,
+    launch: (name) => launch(name, desktopApps(env)),
     typing: () => false,
     keyboardTarget: hypr
       ? async (signal) => target(await hyprWindow(signal))
@@ -376,11 +484,15 @@ function linux(env = process.env, exec = run) {
         for (let i = 0; i < count; i++)
           await exec("wlrctl", ["pointer", "click", button]);
       } else
+        // xdotool also waits after the last click, 100 ms unless told otherwise.
+        // A key the person presses meanwhile looks as if it came before the
+        // click, and the text that follows would go wherever that key led.
         await exec("xdotool", [
           "click",
           "--clearmodifiers",
           "--repeat",
           String(count),
+          ...(count === 1 ? ["--delay", "12"] : []),
           button === "right" ? "3" : "1",
         ]);
     },
@@ -432,6 +544,9 @@ function linux(env = process.env, exec = run) {
         throw error;
       }
     },
+    // Characters that aren't on the keyboard get their keys in one go.
+    ...(x11 && { letters: (text) => keys(text) }),
+    ...((x11 || hypr) && { literal: () => plainKeys(exec) }),
     async type(text, signal, expected, check) {
       supported();
       signal?.throwIfAborted();
@@ -455,14 +570,16 @@ function linux(env = process.env, exec = run) {
         signal?.throwIfAborted();
         await exec("wtype", ["-"], text, signal);
       } else {
-        // xdotool temporarily maps characters outside the keyboard layout.
-        // Give the receiving app time to read the key before it is unmapped.
-        await exec(
-          "xdotool",
-          ["type", "--clearmodifiers", "--delay", "12", "--file", "-"],
-          text,
-          signal,
-        );
+        await keys(text, async (waited) => {
+          if (waited) await check?.();
+          signal?.throwIfAborted();
+          await exec(
+            "xdotool",
+            ["type", "--clearmodifiers", "--delay", "12", "--file", "-"],
+            text,
+            signal,
+          );
+        });
       }
     },
   };

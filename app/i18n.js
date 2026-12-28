@@ -99,7 +99,9 @@ const korean = {
   "{done} of {total} MB": "{done} / {total}MB",
   "{done} of {total} GB": "{done} / {total}GB",
   Added: "추가됨",
-  "ChatGPT is connected": "ChatGPT가 연결되었습니다",
+  "ChatGPT is ready": "ChatGPT가 준비되었습니다",
+  "Opensky keeps {model}. You can change it in Settings.":
+    "Opensky가 {model}을(를) 계속 사용합니다. 설정에서 바꿀 수 있습니다.",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky가 {model}을(를) 선택했습니다. 설정에서 바꿀 수 있습니다.",
   "Enough memory": "메모리 충분",
@@ -118,6 +120,8 @@ const korean = {
   Checking: "확인 중",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "다운로드가 중단되었습니다. 받은 내용은 보관됩니다. 인터넷 연결을 확인한 뒤 계속하세요.",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "다운로드 서버의 인증서를 확인할 수 없습니다. 이 컴퓨터의 날짜와 시간을 확인하거나 네트워크 관리자에게 문의하세요.",
   "Check again": "다시 확인",
   Resume: "이어받기",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -141,6 +145,12 @@ const korean = {
   "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.":
     "Opensky가 발급처를 확인하고 모델을 추천합니다. 설정에서 더 많은 모델을 볼 수 있습니다.",
   "Server address": "서버 주소",
+  "Enter a base URL like https://gateway.example.com/v1 without credentials, a query or a fragment.":
+    "https://gateway.example.com/v1 같은 기본 주소를 입력하세요. 로그인 정보와 ? 또는 #으로 시작하는 부분은 제외하세요.",
+  "Use an address that starts with https://. Without it, only servers on your own network are allowed.":
+    "https://로 시작하는 주소를 입력하세요. http://는 같은 네트워크에 있는 서버에만 사용할 수 있습니다.",
+  "Enter the base URL without repeated /chat/completions paths.":
+    "서버 주소에서 중복된 /chat/completions 경로를 삭제하세요.",
   "Key, only if your server needs one": "키(서버에서 요구하는 경우에만)",
   Connect: "연결",
   "This address isn’t encrypted. Fine at home, but others on a shared network could see what’s sent.":
@@ -251,6 +261,7 @@ const korean = {
     "ChatGPT 연결 프로그램이 온전하게 다운로드되지 않아 삭제했습니다. 다시 시도하세요.",
   "The ChatGPT connector couldn’t be downloaded. Check your internet connection.":
     "ChatGPT 연결 프로그램을 다운로드할 수 없습니다. 인터넷 연결을 확인하세요.",
+  "Unexpected sign-in location.": "로그인 주소가 예상한 주소와 다릅니다.",
   "Sign-in timed out. Try again.":
     "로그인 시간이 초과되었습니다. 다시 시도하세요.",
   "Sign-in was cancelled.": "로그인이 취소되었습니다.",
@@ -268,6 +279,12 @@ const korean = {
     "이미지를 볼 수 있는 모델이 없습니다. 볼 수 있는 모델을 불러오거나 이름을 입력하세요.",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "{service}에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service}에서 이 키를 승인하지 않았습니다. 키 전체를 복사해 다시 시도하세요.",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service}에서 키를 승인했지만 계정의 크레딧이 부족하거나 사용 한도를 초과했습니다.",
+  "{service} isn’t answering. Try again soon.":
+    "{service}에서 응답하지 않습니다. 잠시 후 다시 시도하세요.",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service}에서 요청을 거부했습니다. 접근 권한을 확인하거나 다시 시도하세요.",
   "This key can’t use that model. Choose another one.":
@@ -318,12 +335,26 @@ const korean = {
   "Windows blocked this step": "Windows에서 이 단계를 차단했습니다",
   "This can happen in apps running as administrator. Check the result and finish this step before you carry on.":
     "관리자 권한으로 실행 중인 앱에서 이런 일이 생길 수 있습니다. 결과를 확인하고 이 단계를 직접 마친 뒤 계속하세요.",
+  "ChatGPT needs a newer connector":
+    "ChatGPT에 최신 연결 프로그램이 필요합니다",
+  "The one on {computer} is too old for this model. Opensky adds its own and leaves yours as it is.":
+    "{computer}에 있는 프로그램은 이 모델을 쓰기에 너무 오래되었습니다. Opensky가 자체 프로그램을 추가하며 기존 프로그램은 그대로 둡니다.",
+  "Add it": "추가",
+  "This model needs a newer ChatGPT connector. Press Switch, then ChatGPT, and Opensky adds it.":
+    "이 모델에는 최신 ChatGPT 연결 프로그램이 필요합니다. ‘바꾸기’를 누르고 ChatGPT를 선택하면 Opensky가 추가합니다.",
   "ChatGPT needs you to sign in": "ChatGPT에 로그인해야 합니다",
   "Sign in to carry on. Your settings are still here.":
     "계속하려면 로그인하세요. 설정은 그대로 있습니다.",
   "You’ve reached your {service} limit": "{service} 한도에 도달했습니다",
   "It comes back when your plan resets. Quick commands still work.":
     "요금제가 초기화되면 다시 사용할 수 있습니다. 빠른 명령은 계속 작동합니다.",
+  "Upgrade your plan or add credits with ChatGPT, or use another AI. Quick commands still work.":
+    "ChatGPT에서 요금제를 업그레이드하거나 크레딧을 추가하세요. 다른 AI를 사용할 수도 있습니다. 빠른 명령은 계속 작동합니다.",
+  "ChatGPT refused the request. It may not be available in your location or on your account.":
+    "ChatGPT가 요청을 거부했습니다. 현재 지역이나 계정에서 사용할 수 없는 상태일 수 있습니다.",
+  "Your server reached its limit": "서버가 한도에 도달했습니다",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "서버의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "{service}의 크레딧을 확인하거나 잠시 후 다시 시도하세요. 빠른 명령은 계속 작동합니다.",
   "{service} didn’t accept your key": "{service}에서 키를 승인하지 않았습니다",
@@ -333,6 +364,12 @@ const korean = {
   "Can’t reach {service}": "{service}에 연결할 수 없습니다",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "인터넷 연결을 확인하세요. “아래로 스크롤” 같은 빠른 명령은 계속 작동합니다.",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "AI가 보낸 내용을 Opensky가 사용할 수 없습니다. 다시 시도하거나 다른 AI를 사용하세요.",
+  "The AI used the same ID for two tool calls. Opensky stopped so nothing happens twice. Check your server, or use another AI.":
+    "AI가 도구 호출 두 번에 같은 ID를 사용했습니다. 같은 동작이 두 번 실행되지 않도록 Opensky가 멈췄습니다. 서버를 확인하거나 다른 AI를 사용하세요.",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky가 이 단계 중 하나를 할 수 없습니다. 다르게 말하거나 다른 AI를 사용하세요.",
   "Your server isn’t answering": "서버가 응답하지 않습니다",
   "Check that {service} is open on {computer}.":
     "{computer}에서 {service}이(가) 열려 있는지 확인하세요.",
@@ -418,6 +455,7 @@ const korean = {
   "That didn’t work": "잘되지 않았습니다",
   OK: "확인",
   "Recording, {now} of {total}": "녹화 중, {now} / {total}",
+  Answer: "답변",
   Answering: "답변 중",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "목록 아래의 +를 누르고 Opensky를 선택하세요. Finder에서 위치를 보여 줍니다.",
@@ -542,8 +580,14 @@ const korean = {
   "Turn speech into text on {computer}": "{computer}에서 음성을 텍스트로 변환",
   "The sound is never saved or sent": "소리는 저장하거나 전송하지 않습니다",
   "Off. ChatGPT hears you directly.": "꺼짐. ChatGPT에서 음성을 직접 듣습니다.",
-  "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
-    "이 ChatGPT 모델은 음성을 들을 수 없습니다. 설정 → 음성을 열고 이 컴퓨터에서 음성을 텍스트로 변환하도록 켜세요.",
+  "Off. This ChatGPT model can’t hear you.":
+    "꺼짐. 이 ChatGPT 모델은 음성을 들을 수 없습니다.",
+  "This ChatGPT model can’t hear you":
+    "이 ChatGPT 모델은 음성을 들을 수 없습니다",
+  "Choose another model": "다른 모델 선택",
+  "{model} can hear you": "{model}에서 음성을 들을 수 있습니다",
+  "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.":
+    "이 ChatGPT 모델은 음성을 들을 수 없습니다. 다른 모델을 선택하거나, 이 컴퓨터에서 음성을 텍스트로 변환하도록 켜세요.",
   "Speech is turned into text on {computer}. The sound is never saved or sent.":
     "음성은 {computer}에서 텍스트로 변환됩니다. 소리는 저장하거나 전송하지 않습니다.",
   "Search {count} languages": "언어 {count}개 검색",
@@ -764,6 +808,8 @@ const korean = {
   "{keys} allows. Esc cancels.": "{keys} 키로 허용하고 Esc 키로 취소합니다.",
   "Waiting for you": "응답을 기다리는 중",
   "Scroll to the end first": "먼저 끝까지 스크롤하세요",
+  "Scroll to the end first, or press {keys}":
+    "먼저 끝까지 스크롤하거나 {keys}을(를) 누르세요",
   "Starting voice…": "음성 인식 시작 중…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -772,13 +818,51 @@ const korean = {
     "음성 인식을 시작하지 못했습니다. 다시 시도하거나 Opensky를 다시 여세요. 텍스트 입력은 계속 사용할 수 있습니다.",
   "Voice stopped unexpectedly. Try again.":
     "음성 인식이 예기치 않게 중단되었습니다. 다시 시도하세요.",
+  "Your computer’s memory is full. Close some apps or browser tabs, then try again.":
+    "컴퓨터의 메모리가 가득 찼습니다. 앱이나 브라우저 탭을 몇 개 닫은 다음 다시 시도하세요.",
+  "Unknown connection.": "알 수 없는 연결 방식입니다.",
+  "Use a locally installed model.": "이 컴퓨터에 설치된 모델을 사용하세요.",
+  "Select a supported Gemini Live model.":
+    "Opensky에서 지원하는 Gemini Live 모델을 선택하세요.",
+  "Select an available ChatGPT vision model in Settings.":
+    "설정에서 화면을 볼 수 있는 ChatGPT 모델을 선택하세요.",
+  "Choose Vercel AI Gateway for this key.":
+    "이 키를 사용하려면 Vercel AI Gateway를 선택하세요.",
+  "Use a Vercel AI Gateway API key.":
+    "Vercel AI Gateway의 API 키를 사용하세요.",
+  "Choose OpenRouter for this key.":
+    "이 키를 사용하려면 OpenRouter를 선택하세요.",
+  "Choose OpenAI for this key.": "이 키를 사용하려면 OpenAI를 선택하세요.",
+  "Choose Google for this key.": "이 키를 사용하려면 Google을 선택하세요.",
+  "Use an OpenRouter key beginning with sk-or-.":
+    "sk-or-로 시작하는 OpenRouter API 키를 사용하세요.",
+  "Use a Gemini API key from Google AI Studio.":
+    "Google AI Studio에서 발급받은 Gemini API 키를 사용하세요.",
+  "Unlock the system key store or set both OPENSKY_CUSTOM_BASE_URL and OPENSKY_CUSTOM_API_KEY.":
+    "시스템 키 저장소의 잠금을 해제하거나 OPENSKY_CUSTOM_BASE_URL과 OPENSKY_CUSTOM_API_KEY 환경 변수를 모두 설정하세요.",
   "Choose TrustedRouter for this key.":
     "이 키를 사용하려면 TrustedRouter를 선택하세요.",
 
   "Try scroll, screenshot, open or label.":
     "scroll, screenshot, open 또는 label을 사용하세요.",
+  "Paused · You took control": "일시 정지 · 직접 조작하셨습니다.",
+  "Paused · The pointer moved off target":
+    "일시 정지 · 마우스 포인터가 대상에서 벗어났습니다.",
+  "Paused · Click the window you want to use, then try again.":
+    "일시 정지 · 사용할 창을 클릭한 후 다시 시도하세요.",
+  "Paused · Another action is pending.":
+    "일시 정지 · 다른 작업이 아직 끝나지 않았습니다.",
+  "Paused · That action had no visible effect.":
+    "일시 정지 · 작업 후 화면에 변화가 없었습니다.",
+  "Paused · Couldn’t confirm this button. No second click was sent.":
+    "일시 정지 · 버튼을 확인할 수 없어 다시 클릭하지 않았습니다.",
   "Paused · The target changed. Ask again.":
     "일시 중지 · 대상이 변경되었습니다. 다시 요청하세요.",
+  "Paused. Ask to continue.": "일시 중지됨. 계속하려면 요청하세요.",
+  "Paused a repeated action. Ask to continue.":
+    "반복되는 동작을 일시 중지했습니다. 계속하려면 요청하세요.",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "일시 중지 · 시간이 오래 걸리고 있습니다. 화면을 확인하고 잘 진행되고 있으면 계속하세요.",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "일시 중지 · GNOME에서 키보드 배열을 확인할 수 없습니다.",
 
@@ -814,6 +898,11 @@ const korean = {
     "클릭과 입력을 사용하려면 손쉬운 사용 권한을 허용하세요.",
   "Standard apps only. Windows protects elevated windows.":
     "일반 앱만 제어할 수 있습니다. 관리자 권한으로 실행되는 창은 Windows가 보호합니다.",
+  "Microphone access is restricted by this Mac’s policy.":
+    "이 Mac의 정책에 따라 마이크 접근이 제한됩니다.",
+  "Turn on Opensky in System Settings → Privacy & Security → Microphone. Then quit and reopen Opensky.":
+    "시스템 설정 → 개인정보 보호 및 보안 → 마이크에서 Opensky를 켠 후 Opensky를 종료하고 다시 여세요.",
+  "Install python3 and recheck.": "python3를 설치한 후 다시 확인하세요.",
   "Use GNOME, Hyprland or an X11 session.":
     "GNOME, Hyprland 또는 X11 세션을 사용하세요.",
   "Choose a display and turn on “Allow Remote Interaction”.":
@@ -869,6 +958,8 @@ const korean = {
 
   "Gemini isn’t available in your location. Choose another AI.":
     "현재 지역에서는 Gemini를 사용할 수 없습니다. 다른 AI를 선택하세요.",
+  "Vercel needs a payment card on your account before it answers. Add one there, then try again.":
+    "Vercel은 계정에 결제 카드가 등록되어 있어야 답변합니다. Vercel에서 카드를 추가한 다음 다시 시도하세요.",
   "The Gemini Live connection was refused. Check your network or proxy settings.":
     "Gemini Live 연결이 거부되었습니다. 네트워크 또는 프록시 설정을 확인하세요.",
   "Could not reach Gemini Live. Check your network or proxy settings.":
@@ -897,6 +988,10 @@ const korean = {
     "OpenAI Realtime 서버 주소를 찾을 수 없습니다. 네트워크와 DNS를 확인하세요.",
   "Could not reach OpenAI Realtime. Check your network or proxy settings.":
     "OpenAI Realtime에 연결할 수 없습니다. 네트워크 또는 프록시 설정을 확인하세요.",
+  "Could not reach ChatGPT. Check your network or proxy settings.":
+    "ChatGPT에 연결할 수 없습니다. 네트워크 또는 프록시 설정을 확인하세요.",
+  "Codex can’t read its own settings. Correct config.toml in your .codex folder, or use another AI.":
+    "Codex가 자체 설정을 읽을 수 없습니다. .codex 폴더의 config.toml을 수정하거나 다른 AI를 사용하세요.",
   "Could not verify the OpenAI Realtime server certificate. Check your device clock or contact your network administrator.":
     "OpenAI Realtime 서버 인증서를 확인할 수 없습니다. 기기의 날짜와 시간을 확인하거나 네트워크 관리자에게 문의하세요.",
   "OpenAI Realtime connection failed. Try again.":
@@ -911,12 +1006,105 @@ const korean = {
   "OpenAI Realtime refused the connection.":
     "OpenAI Realtime이 연결을 거부했습니다.",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "로컬 Whisper와의 연결이 끊겼습니다. whisper-server를 다시 시작한 다음 다시 시도하세요.",
+  "Local speech recognition failed. Check whisper-server.":
+    "로컬 음성 인식에 실패했습니다. whisper-server를 확인하세요.",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "로컬 Whisper가 {seconds}초 안에 응답하지 않았습니다. 더 짧은 명령이나 더 작은 Whisper 모델을 사용하세요.",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "로컬 모델이 {seconds}초 안에 응답하지 않았습니다. 더 작은 모델을 사용하거나 요청을 줄여 보세요.",
+  "Whisper has no speech model for this language. Type a command or choose another connection.":
+    "Whisper에 이 언어를 지원하는 음성 인식 모델이 없습니다. 명령을 직접 입력하거나 다른 연결 방식을 선택하세요.",
+  "Install a local vision model in Ollama.":
+    "Ollama에서 화면을 볼 수 있는 모델을 이 컴퓨터에 설치하세요.",
+  "Start Ollama to list installed models.":
+    "설치된 모델을 보려면 Ollama를 실행하세요.",
+  "Choose a locally installed Ollama model.":
+    "이 컴퓨터에 설치된 Ollama 모델을 선택하세요.",
+  "Ollama cloud models are disabled in local mode.":
+    "로컬 모드에서는 Ollama 클라우드 모델을 사용할 수 없습니다.",
+  "This Studio model can’t see the screen. For Qwen4, choose 10 GB Memory Saver or turn it off.":
+    "이 Studio 모델은 화면을 볼 수 없습니다. Qwen4를 사용한다면 Memory Saver를 10 GB로 설정하거나 끄세요.",
   "Choose an installed Ollama model with vision support.":
     "설치된 Ollama 모델 중 화면을 볼 수 있는 모델을 선택하세요.",
+
+  // Messages that reach the translator after something went wrong.
+  "Waiting for a screen image. Retry your request.":
+    "화면 이미지를 아직 받지 못했습니다. 다시 요청하세요.",
+  "Gemini Live upload stalled. Check your connection.":
+    "Gemini Live로 데이터를 보내는 데 시간이 너무 오래 걸립니다. 인터넷 연결을 확인하세요.",
+  "Choose a Gemini Live model in Settings.":
+    "설정에서 Gemini Live 모델을 선택하세요.",
+  "Action did not match the spoken command.":
+    "음성 명령과 일치하지 않아 작업을 실행하지 않았습니다.",
+  "ChatGPT ended the turn during an action.":
+    "ChatGPT가 작업 도중에 응답을 끝냈습니다.",
+  "The Studio model changed. Refresh your connection in Settings.":
+    "Studio 모델이 변경되었습니다. 설정에서 연결을 새로 고치세요.",
+  "MiniCPM is falling behind. Close other models and try again.":
+    "MiniCPM의 처리가 늦어지고 있습니다. 다른 모델을 닫고 다시 시도하세요.",
+  "Choose an OpenRouter model with audio input in Settings.":
+    "설정에서 음성 입력을 지원하는 OpenRouter 모델을 선택하세요.",
+  "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.":
+    "클립보드 내용을 보관할 수 없어 붙여넣지 않았습니다. 다른 내용을 복사한 후 다시 시도하세요.",
+  "Clipboard changed. Nothing was pasted.":
+    "클립보드 내용이 바뀌어 붙여넣지 않았습니다.",
+  "Couldn’t put your clipboard back.":
+    "이전 클립보드 내용을 복원하지 못했습니다.",
+  "Opensky could not enable start at login.":
+    "“로그인할 때 열기” 설정을 켜지 못했습니다.",
+  "Opensky could not disable start at login.":
+    "“로그인할 때 열기” 설정을 끄지 못했습니다.",
+  "Can't verify the display selected in GNOME.":
+    "GNOME에서 선택한 화면을 확인할 수 없습니다.",
+  "Input requires GNOME, Hyprland or an X11 session.":
+    "클릭과 입력은 GNOME, Hyprland 또는 X11 세션에서만 사용할 수 있습니다.",
+  "Hyprland rejected the action. Check your Hyprland version.":
+    "Hyprland가 작업을 거부했습니다. Hyprland 버전을 확인하세요.",
+  "Hyprland control currently requires a single active output.":
+    "Hyprland에서는 현재 화면을 하나만 켠 상태에서 제어할 수 있습니다.",
+  "Cannot read the Hyprland pointer.":
+    "Hyprland에서 마우스 포인터 위치를 읽을 수 없습니다.",
+  "No saved workflows": "저장된 워크플로가 없습니다",
+  "Workflow complete": "워크플로 완료",
+  "Couldn’t confirm the result. Workflow paused.":
+    "결과를 확인할 수 없어 워크플로를 일시 정지했습니다.",
+  "No current screen. Paused.": "현재 화면을 볼 수 없어 일시 정지했습니다.",
+  "The active window changed.": "사용 중인 창이 바뀌었습니다.",
+  "The workflow target changed.": "워크플로에서 사용할 대상이 바뀌었습니다.",
+  "Expected one matching control in the active window.":
+    "현재 창에서 조건에 맞는 항목이 정확히 하나인지 확인하지 못했습니다.",
+  "Check the workflow name and arguments.":
+    "워크플로의 이름과 입력값을 확인하세요.",
+  "Check the workflow JSON.": "워크플로의 JSON을 확인하세요.",
+  "Check the saved workflows.": "저장된 워크플로 파일을 확인하세요.",
+  "Type changes to saved workflows in the bar.":
+    "저장된 워크플로를 변경하려면 입력창에 직접 입력하세요.",
+  "Use a short workflow name with letters, numbers or hyphens.":
+    "워크플로 이름은 영문자, 숫자, 하이픈(-)으로 짧게 정하세요.",
+  "This workflow already exists.": "같은 이름의 워크플로가 이미 있습니다.",
+  "Workflow not found.": "워크플로를 찾을 수 없습니다.",
+  "Specify only a workflow name.": "워크플로 이름만 입력하세요.",
+  "This workflow takes no inputs.": "이 워크플로는 입력값을 받지 않습니다.",
+  "Expected a local command.": "내장 명령만 단계로 사용할 수 있습니다.",
+  "Unknown workflow step.": "알 수 없는 워크플로 단계입니다.",
+  "Expected a control name up to 96 characters.":
+    "항목 이름은 96자 이하로 입력하세요.",
+  "Use a separate input such as type {{query}}.":
+    "type {{query}}처럼 값이 들어갈 자리를 표시하세요.",
+  "OpenRouter model list unavailable.":
+    "OpenRouter의 모델 목록을 가져올 수 없습니다.",
+  "TrustedRouter model list unavailable.":
+    "TrustedRouter의 모델 목록을 가져올 수 없습니다.",
+  "Vercel AI Gateway model list unavailable.":
+    "Vercel AI Gateway의 모델 목록을 가져올 수 없습니다.",
+  "DeepSeek model list unavailable.":
+    "DeepSeek의 모델 목록을 가져올 수 없습니다.",
+  "Response interrupted.": "응답이 중단되었습니다.",
+  "Missing local transcript.": "음성 인식 결과를 받지 못했습니다.",
+  "Codex request failed.":
+    "ChatGPT 연결 프로그램이 요청을 처리하지 못했습니다.",
 };
 
 const simplifiedChinese = {
@@ -995,7 +1183,9 @@ const simplifiedChinese = {
   "{done} of {total} MB": "{done} / {total} MB",
   "{done} of {total} GB": "{done} / {total} GB",
   Added: "已添加",
-  "ChatGPT is connected": "ChatGPT 已连接",
+  "ChatGPT is ready": "ChatGPT 已就绪",
+  "Opensky keeps {model}. You can change it in Settings.":
+    "Opensky 继续使用 {model}。你可以在设置中更改。",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky 选择了 {model}。你可以在设置中更改。",
   "Enough memory": "内存充足",
@@ -1014,6 +1204,8 @@ const simplifiedChinese = {
   Checking: "正在检查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下载已停止。已下载的部分会保留。请检查网络连接，然后继续。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "无法验证下载服务器的证书。请检查这台电脑的日期和时间，或联系网络管理员。",
   "Check again": "重新检查",
   Resume: "继续下载",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -1156,6 +1348,12 @@ const simplifiedChinese = {
     "它的模型都看不了图片。请加载一个能看图片的，或输入模型名称。",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "无法连接到 {service}。请检查网络连接，然后重试。",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service} 未接受此密钥。请复制完整的密钥，然后重试。",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service} 已接受密钥，但账户余额不足或已超出限额。",
+  "{service} isn’t answering. Try again soon.":
+    "{service} 没有响应。请稍后重试。",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service} 未接受请求。请检查访问权限或重试。",
   "This key can’t use that model. Choose another one.":
@@ -1203,12 +1401,25 @@ const simplifiedChinese = {
   "Windows blocked this step": "Windows 阻止了这一步操作",
   "This can happen in apps running as administrator. Check the result and finish this step before you carry on.":
     "以管理员身份运行的应用可能会出现这种情况。请检查结果，手动完成这一步后再继续。",
+  "ChatGPT needs a newer connector": "ChatGPT 需要更新的连接器",
+  "The one on {computer} is too old for this model. Opensky adds its own and leaves yours as it is.":
+    "{computer}上的连接器太旧，无法使用此模型。Opensky 会添加自己的连接器，你原有的保持不变。",
+  "Add it": "添加",
+  "This model needs a newer ChatGPT connector. Press Switch, then ChatGPT, and Opensky adds it.":
+    "此模型需要更新的 ChatGPT 连接器。点击“切换”，再选择 ChatGPT，Opensky 就会添加。",
   "ChatGPT needs you to sign in": "ChatGPT 需要你登录",
   "Sign in to carry on. Your settings are still here.":
     "登录后即可继续。你的设置仍在。",
   "You’ve reached your {service} limit": "你已达到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "套餐重置后即可恢复。快捷指令仍然可用。",
+  "Upgrade your plan or add credits with ChatGPT, or use another AI. Quick commands still work.":
+    "请在 ChatGPT 升级套餐或添加额度，也可以使用其他 AI。快捷指令仍然可用。",
+  "ChatGPT refused the request. It may not be available in your location or on your account.":
+    "ChatGPT 拒绝了请求。你所在的地区或你的账户可能无法使用它。",
+  "Your server reached its limit": "你的服务器已达到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "请检查你在该服务器上的余额，或稍后重试。快捷指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "请检查你在 {service} 的余额，或稍后重试。快捷指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的密钥",
@@ -1218,6 +1429,12 @@ const simplifiedChinese = {
   "Can’t reach {service}": "无法连接 {service}",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "请检查网络连接。“向下滚动”等快捷指令仍然可用。",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "Opensky 无法使用 AI 发来的内容。请重试，或使用其他 AI。",
+  "The AI used the same ID for two tool calls. Opensky stopped so nothing happens twice. Check your server, or use another AI.":
+    "AI 在两次工具调用中使用了相同的 ID。为避免重复操作，Opensky 已停止。请检查你的服务器，或使用其他 AI。",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky 无法完成其中一个步骤。请换一种说法，或使用其他 AI。",
   "Your server isn’t answering": "你的服务器没有响应",
   "Check that {service} is open on {computer}.":
     "请检查 {service} 是否已在{computer}上打开。",
@@ -1299,6 +1516,7 @@ const simplifiedChinese = {
   Send: "发送",
   "That didn’t work": "没有成功",
   "Recording, {now} of {total}": "正在录制，{now} / {total}",
+  Answer: "回答",
   Answering: "正在回答",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "点按列表下方的 +，然后选择 Opensky。访达会显示它的位置。",
@@ -1413,8 +1631,13 @@ const simplifiedChinese = {
   "Turn speech into text on {computer}": "在{computer}上把语音转成文字",
   "The sound is never saved or sent": "声音绝不会被保存或发送",
   "Off. ChatGPT hears you directly.": "已关闭。ChatGPT 会直接听到你的声音。",
-  "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
-    "这个 ChatGPT 模型听不到声音。请打开“设置 → 语音”，选择在这台电脑上把语音转成文字。",
+  "Off. This ChatGPT model can’t hear you.":
+    "已关闭。这个 ChatGPT 模型听不到声音。",
+  "This ChatGPT model can’t hear you": "这个 ChatGPT 模型听不到声音",
+  "Choose another model": "选择其他模型",
+  "{model} can hear you": "{model} 可以听到你的声音",
+  "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.":
+    "这个 ChatGPT 模型听不到声音。请选择其他模型，或在这台电脑上把语音转成文字。",
   "Speech is turned into text on {computer}. The sound is never saved or sent.":
     "语音在{computer}上转成文字。声音绝不会被保存或发送。",
   "Search {count} languages": "搜索 {count} 种语言",
@@ -1624,6 +1847,7 @@ const simplifiedChinese = {
   "{keys} allows. Esc cancels.": "按 {keys} 允许，按 Esc 取消。",
   "Waiting for you": "等待你的回应",
   "Scroll to the end first": "请先滚动到末尾",
+  "Scroll to the end first, or press {keys}": "请先滚动到末尾，或按 {keys}",
   "Starting voice…": "正在启动语音识别…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -1631,12 +1855,19 @@ const simplifiedChinese = {
   "Voice couldn’t start. Try again, or reopen Opensky. You can still type.":
     "无法启动语音识别。请重试或重新打开 Opensky。仍可输入文字。",
   "Voice stopped unexpectedly. Try again.": "语音识别意外停止。请重试。",
+  "Your computer’s memory is full. Close some apps or browser tabs, then try again.":
+    "电脑内存已满。请关闭一些应用或浏览器标签页，然后重试。",
   "Choose TrustedRouter for this key.": "要使用此密钥，请选择 TrustedRouter。",
 
   "Try scroll, screenshot, open or label.":
     "请使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暂停 · 目标已改变，请重新发出指令。",
+  "Paused. Ask to continue.": "已暂停。如需继续，请告诉我。",
+  "Paused a repeated action. Ask to continue.":
+    "已暂停重复的操作。如需继续，请告诉我。",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "已暂停 · 这个任务用时较长。请查看屏幕，如果进展顺利，请选择“继续”。",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暂停 · GNOME 无法确认当前的键盘布局。",
 
@@ -1724,6 +1955,8 @@ const simplifiedChinese = {
 
   "Gemini isn’t available in your location. Choose another AI.":
     "你所在的地区无法使用 Gemini。请选择其他 AI。",
+  "Vercel needs a payment card on your account before it answers. Add one there, then try again.":
+    "Vercel 要求账户先绑定支付卡，才会回答。请在 Vercel 添加，然后重试。",
   "The Gemini Live connection was refused. Check your network or proxy settings.":
     "连接 Gemini Live 的请求被拒绝。请检查网络或代理设置。",
   "Could not reach Gemini Live. Check your network or proxy settings.":
@@ -1751,6 +1984,10 @@ const simplifiedChinese = {
     "无法解析 OpenAI Realtime 的服务器地址。请检查网络和 DNS。",
   "Could not reach OpenAI Realtime. Check your network or proxy settings.":
     "无法连接到 OpenAI Realtime。请检查网络或代理设置。",
+  "Could not reach ChatGPT. Check your network or proxy settings.":
+    "无法连接到 ChatGPT。请检查网络或代理设置。",
+  "Codex can’t read its own settings. Correct config.toml in your .codex folder, or use another AI.":
+    "Codex 无法读取自己的设置。请修正 .codex 文件夹中的 config.toml，或使用其他 AI。",
   "Could not verify the OpenAI Realtime server certificate. Check your device clock or contact your network administrator.":
     "无法验证 OpenAI Realtime 服务器证书。请检查设备的日期和时间，或联系网络管理员。",
   "OpenAI Realtime connection failed. Try again.":
@@ -1805,7 +2042,6 @@ const simplifiedChinese = {
   "Unknown connection.": "未知的连接方式。",
   "Use a locally installed model.": "请使用本机已安装的模型。",
   "Select a supported Gemini Live model.": "请选择受支持的 Gemini Live 模型。",
-  "The environment key is active.": "正在使用环境变量中的密钥。",
   "Choose Vercel AI Gateway for this key.":
     "要使用此密钥，请选择 Vercel AI Gateway。",
 
@@ -1830,12 +2066,105 @@ const simplifiedChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "请先在设置中选择连接方式并保存，再共享屏幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "与本地 Whisper 的连接已断开。请重新启动 whisper-server，然后重试。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本地语音识别失败。请检查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "本地模型超过 {seconds} 秒未回复。请换用更小的模型或缩短请求。",
   "Choose an installed Ollama model with vision support.":
     "请从已安装的 Ollama 模型中选择能看懂屏幕内容的模型。",
+
+  // Messages that reach the translator after something went wrong.
+  "Select an available ChatGPT vision model in Settings.":
+    "请在设置中选择能看懂屏幕内容的 ChatGPT 模型。",
+  "Choose OpenAI for this key.": "要使用此密钥，请选择 OpenAI。",
+  "Choose Google for this key.": "要使用此密钥，请选择 Google。",
+  "Install python3 and recheck.": "请安装 python3，然后重新检查。",
+  "Whisper has no speech model for this language. Type a command or choose another connection.":
+    "Whisper 没有适用于此语言的语音模型。请键入指令或选择其他连接方式。",
+  "Choose a locally installed Ollama model.":
+    "请选择本机已安装的 Ollama 模型。",
+  "Ollama cloud models are disabled in local mode.":
+    "本地模式下不能使用 Ollama 云端模型。",
+  "Paused · The pointer moved off target": "已暂停 · 鼠标指针离开了目标。",
+  "Paused · Click the window you want to use, then try again.":
+    "已暂停 · 请点击要操作的窗口，然后重试。",
+  "Paused · Another action is pending.": "已暂停 · 另一个操作尚未完成。",
+  "Paused · That action had no visible effect.":
+    "已暂停 · 操作后屏幕没有变化。",
+  "Paused · Couldn’t confirm this button. No second click was sent.":
+    "已暂停 · 无法确认这个按钮，因此没有再次点击。",
+  "Waiting for a screen image. Retry your request.":
+    "还没有收到屏幕画面。请重新发出指令。",
+  "Gemini Live upload stalled. Check your connection.":
+    "发送到 Gemini Live 的数据停滞了。请检查网络连接。",
+  "Choose a Gemini Live model in Settings.":
+    "请在设置中选择 Gemini Live 模型。",
+  "Action did not match the spoken command.":
+    "该操作与你说的指令不符，因此没有执行。",
+  "ChatGPT ended the turn during an action.":
+    "ChatGPT 在操作进行时结束了回复。",
+  "The Studio model changed. Refresh your connection in Settings.":
+    "Studio 模型已更改。请在设置中刷新连接。",
+  "MiniCPM is falling behind. Close other models and try again.":
+    "MiniCPM 处理不过来。请关闭其他模型，然后重试。",
+  "Choose an OpenRouter model with audio input in Settings.":
+    "请在设置中选择支持音频输入的 OpenRouter 模型。",
+  "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.":
+    "无法保留剪贴板中的内容，因此没有粘贴。请复制其他内容，然后重试。",
+  "Clipboard changed. Nothing was pasted.": "剪贴板内容已改变，因此没有粘贴。",
+  "Couldn’t put your clipboard back.": "无法恢复剪贴板中原来的内容。",
+  "Opensky could not enable start at login.": "无法打开“登录时打开”设置。",
+  "Opensky could not disable start at login.": "无法关闭“登录时打开”设置。",
+  "Can't verify the display selected in GNOME.":
+    "无法确认在 GNOME 中选择的显示器。",
+  "Input requires GNOME, Hyprland or an X11 session.":
+    "只有在 GNOME、Hyprland 或 X11 会话中才能点击和输入。",
+  "Hyprland rejected the action. Check your Hyprland version.":
+    "Hyprland 拒绝了该操作。请检查 Hyprland 的版本。",
+  "Hyprland control currently requires a single active output.":
+    "在 Hyprland 中，目前只有启用单个显示器时才能控制。",
+  "Cannot read the Hyprland pointer.": "无法读取 Hyprland 的鼠标指针位置。",
+  "No saved workflows": "没有已保存的工作流",
+  "Workflow complete": "工作流已完成",
+  "Couldn’t confirm the result. Workflow paused.":
+    "无法确认结果，工作流已暂停。",
+  "No current screen. Paused.": "看不到当前屏幕，已暂停。",
+  "The active window changed.": "当前窗口已改变。",
+  "The workflow target changed.": "工作流的目标已改变。",
+  "Expected one matching control in the active window.":
+    "无法确认当前窗口中恰好有一个符合条件的控件。",
+  "Check the workflow name and arguments.": "请检查工作流的名称和输入内容。",
+  "Check the workflow JSON.": "请检查工作流的 JSON。",
+  "Check the saved workflows.": "请检查已保存的工作流文件。",
+  "Type changes to saved workflows in the bar.":
+    "要更改已保存的工作流，请在输入栏中键入。",
+  "Use a short workflow name with letters, numbers or hyphens.":
+    "请使用由英文字母、数字或连字符组成的简短工作流名称。",
+  "This workflow already exists.": "已有同名的工作流。",
+  "Workflow not found.": "找不到该工作流。",
+  "Specify only a workflow name.": "请只输入工作流名称。",
+  "This workflow takes no inputs.": "此工作流不接受输入内容。",
+  "Expected a local command.": "步骤只能使用内置指令。",
+  "Unknown workflow step.": "未知的工作流步骤。",
+  "Expected a control name up to 96 characters.":
+    "请输入不超过 96 个字符的控件名称。",
+  "Use a separate input such as type {{query}}.":
+    "请标出要填入内容的位置，例如 type {{query}}。",
+  "OpenRouter model list unavailable.": "无法获取 OpenRouter 的模型列表。",
+  "TrustedRouter model list unavailable.":
+    "无法获取 TrustedRouter 的模型列表。",
+  "Vercel AI Gateway model list unavailable.":
+    "无法获取 Vercel AI Gateway 的模型列表。",
+  "DeepSeek model list unavailable.": "无法获取 DeepSeek 的模型列表。",
+  "Response interrupted.": "回复已中断。",
+  "Missing local transcript.": "没有收到语音识别结果。",
+  "Use an address that starts with https://. Without it, only servers on your own network are allowed.":
+    "请使用以 https:// 开头的地址。否则只能连接你自己网络中的服务器。",
+  "Codex request failed.": "ChatGPT 连接器未能处理请求。",
 };
 
 const traditionalChinese = {
@@ -1914,7 +2243,9 @@ const traditionalChinese = {
   "{done} of {total} MB": "{done} / {total} MB",
   "{done} of {total} GB": "{done} / {total} GB",
   Added: "已加入",
-  "ChatGPT is connected": "ChatGPT 已連接",
+  "ChatGPT is ready": "ChatGPT 已就緒",
+  "Opensky keeps {model}. You can change it in Settings.":
+    "Opensky 繼續使用 {model}。你可以在設定中更改。",
   "Opensky picked {model}. You can change it in Settings.":
     "Opensky 選擇了 {model}。你可以在設定中更改。",
   "Enough memory": "記憶體充足",
@@ -1933,6 +2264,8 @@ const traditionalChinese = {
   Checking: "正在檢查",
   "The download stopped. What’s here is kept. Check your internet connection, then carry on.":
     "下載已停止。已下載的部分會保留。請檢查網路連線，然後繼續。",
+  "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.":
+    "無法驗證下載伺服器的憑證。請檢查這台電腦的日期和時間，或聯絡網路管理員。",
   "Check again": "重新檢查",
   Resume: "繼續下載",
   "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.":
@@ -2075,6 +2408,12 @@ const traditionalChinese = {
     "它的模型都看不了圖片。請載入一個能看圖片的，或輸入模型名稱。",
   "Couldn’t reach {service}. Check your internet connection, then try again.":
     "無法連接到 {service}。請檢查網路連線，然後重試。",
+  "{service} didn’t accept this key. Copy the whole key and try again.":
+    "{service} 未接受此金鑰。請複製完整的金鑰，然後重試。",
+  "{service} accepted the key, but the account is out of credit or over its limit.":
+    "{service} 已接受金鑰，但帳戶餘額不足或已超出限額。",
+  "{service} isn’t answering. Try again soon.":
+    "{service} 沒有回應。請稍後重試。",
   "{service} didn’t accept the request. Check your access or try again.":
     "{service} 未接受要求。請檢查存取權限或重試。",
   "This key can’t use that model. Choose another one.":
@@ -2122,12 +2461,25 @@ const traditionalChinese = {
   "Windows blocked this step": "Windows 已阻止這一步操作",
   "This can happen in apps running as administrator. Check the result and finish this step before you carry on.":
     "以系統管理員身分執行的應用程式可能會遇到這種情況。請檢查結果，手動完成這一步後再繼續。",
+  "ChatGPT needs a newer connector": "ChatGPT 需要較新的連接器",
+  "The one on {computer} is too old for this model. Opensky adds its own and leaves yours as it is.":
+    "{computer}上的連接器太舊，無法使用此模型。Opensky 會加入自己的連接器，你原有的保持不變。",
+  "Add it": "加入",
+  "This model needs a newer ChatGPT connector. Press Switch, then ChatGPT, and Opensky adds it.":
+    "此模型需要較新的 ChatGPT 連接器。按一下「切換」，再選擇 ChatGPT，Opensky 就會加入。",
   "ChatGPT needs you to sign in": "ChatGPT 需要你登入",
   "Sign in to carry on. Your settings are still here.":
     "登入後即可繼續。你的設定仍在。",
   "You’ve reached your {service} limit": "你已達到 {service} 的使用上限",
   "It comes back when your plan resets. Quick commands still work.":
     "方案用量重置後即可恢復。快速指令仍然可用。",
+  "Upgrade your plan or add credits with ChatGPT, or use another AI. Quick commands still work.":
+    "請在 ChatGPT 升級方案或新增額度，也可以使用其他 AI。快速指令仍然可用。",
+  "ChatGPT refused the request. It may not be available in your location or on your account.":
+    "ChatGPT 拒絕了要求。你所在的地區或你的帳號可能無法使用它。",
+  "Your server reached its limit": "你的伺服器已達到使用上限",
+  "Check your credit there, or try again soon. Quick commands still work.":
+    "請檢查你在該伺服器上的餘額，或稍後重試。快速指令仍然可用。",
   "Check your credit with {service}, or try again soon. Quick commands still work.":
     "請檢查你在 {service} 的餘額，或稍後重試。快速指令仍然可用。",
   "{service} didn’t accept your key": "{service} 未接受你的金鑰",
@@ -2137,6 +2489,12 @@ const traditionalChinese = {
   "Can’t reach {service}": "無法連接 {service}",
   "Check your internet connection. Quick commands like “Scroll down” still work.":
     "請檢查網路連線。「向下捲動」等快速指令仍然可用。",
+  "The AI sent something Opensky can’t use. Try again, or use another AI.":
+    "Opensky 無法使用 AI 傳來的內容。請再試一次，或使用其他 AI。",
+  "The AI used the same ID for two tool calls. Opensky stopped so nothing happens twice. Check your server, or use another AI.":
+    "AI 在兩次工具呼叫中使用了相同的 ID。為避免重複操作，Opensky 已停止。請檢查你的伺服器，或使用其他 AI。",
+  "Opensky can’t do one of these steps. Say it another way, or use another AI.":
+    "Opensky 無法完成其中一個步驟。請換個說法，或使用其他 AI。",
   "Your server isn’t answering": "你的伺服器沒有回應",
   "Check that {service} is open on {computer}.":
     "請檢查 {service} 是否已在{computer}上開啟。",
@@ -2218,6 +2576,7 @@ const traditionalChinese = {
   Send: "傳送",
   "That didn’t work": "沒有成功",
   "Recording, {now} of {total}": "正在錄製，{now} / {total}",
+  Answer: "回答",
   Answering: "正在回答",
   "Press + below the list, then choose Opensky. Finder shows where it is.":
     "按一下清單下方的 +，然後選擇 Opensky。Finder 會顯示它的位置。",
@@ -2332,8 +2691,13 @@ const traditionalChinese = {
   "Turn speech into text on {computer}": "在{computer}上把語音轉成文字",
   "The sound is never saved or sent": "聲音絕不會被儲存或傳送",
   "Off. ChatGPT hears you directly.": "已關閉。ChatGPT 會直接聽到你的聲音。",
-  "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
-    "這個 ChatGPT 模型聽不到聲音。請開啟「設定 → 語音」，選擇在這台電腦上把語音轉成文字。",
+  "Off. This ChatGPT model can’t hear you.":
+    "已關閉。這個 ChatGPT 模型聽不到聲音。",
+  "This ChatGPT model can’t hear you": "這個 ChatGPT 模型聽不到聲音",
+  "Choose another model": "選擇其他模型",
+  "{model} can hear you": "{model} 可以聽到你的聲音",
+  "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.":
+    "這個 ChatGPT 模型聽不到聲音。請選擇其他模型，或在這台電腦上把語音轉成文字。",
   "Speech is turned into text on {computer}. The sound is never saved or sent.":
     "語音在{computer}上轉成文字。聲音絕不會被儲存或傳送。",
   "Search {count} languages": "搜尋 {count} 種語言",
@@ -2544,6 +2908,7 @@ const traditionalChinese = {
   "{keys} allows. Esc cancels.": "按 {keys} 允許，按 Esc 取消。",
   "Waiting for you": "正在等你回應",
   "Scroll to the end first": "請先捲動到最後",
+  "Scroll to the end first, or press {keys}": "請先捲動到最後，或按 {keys}",
   "Starting voice…": "正在啟動語音辨識…",
 
   "Part of Opensky’s voice is missing. Install Opensky again to use it. You can still type.":
@@ -2551,12 +2916,19 @@ const traditionalChinese = {
   "Voice couldn’t start. Try again, or reopen Opensky. You can still type.":
     "無法啟動語音辨識。請再試一次或重新開啟 Opensky。仍可輸入文字。",
   "Voice stopped unexpectedly. Try again.": "語音辨識意外停止。請再試一次。",
+  "Your computer’s memory is full. Close some apps or browser tabs, then try again.":
+    "電腦記憶體已滿。請關閉一些應用程式或瀏覽器分頁，然後再試一次。",
   "Choose TrustedRouter for this key.": "要使用此金鑰，請選擇 TrustedRouter。",
 
   "Try scroll, screenshot, open or label.":
     "請使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
     "已暫停 · 目標已變更，請重新發出指令。",
+  "Paused. Ask to continue.": "已暫停。如需繼續，請告訴我。",
+  "Paused a repeated action. Ask to continue.":
+    "已暫停重複的操作。如需繼續，請告訴我。",
+  "Paused · This is taking a while. Check the screen, then carry on if it’s going well.":
+    "已暫停 · 這項工作需要較長時間。請查看螢幕，如果進展順利，請選擇「繼續」。",
   "Paused · GNOME couldn’t confirm your keyboard layout.":
     "已暫停 · GNOME 無法確認目前的鍵盤配置。",
 
@@ -2644,6 +3016,8 @@ const traditionalChinese = {
 
   "Gemini isn’t available in your location. Choose another AI.":
     "你所在的地區無法使用 Gemini。請選擇其他 AI。",
+  "Vercel needs a payment card on your account before it answers. Add one there, then try again.":
+    "Vercel 要求帳號先綁定付款卡，才會回答。請在 Vercel 新增，然後再試一次。",
   "The Gemini Live connection was refused. Check your network or proxy settings.":
     "連線至 Gemini Live 的要求遭拒。請檢查網路或 Proxy 設定。",
   "Could not reach Gemini Live. Check your network or proxy settings.":
@@ -2671,6 +3045,10 @@ const traditionalChinese = {
     "無法解析 OpenAI Realtime 的伺服器位址。請檢查網路和 DNS。",
   "Could not reach OpenAI Realtime. Check your network or proxy settings.":
     "無法連線至 OpenAI Realtime。請檢查網路或 Proxy 設定。",
+  "Could not reach ChatGPT. Check your network or proxy settings.":
+    "無法連線至 ChatGPT。請檢查網路或 Proxy 設定。",
+  "Codex can’t read its own settings. Correct config.toml in your .codex folder, or use another AI.":
+    "Codex 無法讀取自己的設定。請修正 .codex 資料夾中的 config.toml，或使用其他 AI。",
   "Could not verify the OpenAI Realtime server certificate. Check your device clock or contact your network administrator.":
     "無法驗證 OpenAI Realtime 伺服器憑證。請檢查裝置的日期和時間，或聯絡網路管理員。",
   "OpenAI Realtime connection failed. Try again.":
@@ -2725,7 +3103,6 @@ const traditionalChinese = {
   "Unknown connection.": "未知的連線方式。",
   "Use a locally installed model.": "請使用本機已安裝的模型。",
   "Select a supported Gemini Live model.": "請選擇支援的 Gemini Live 模型。",
-  "The environment key is active.": "正在使用環境變數中的金鑰。",
   "Choose Vercel AI Gateway for this key.":
     "若要使用此金鑰，請選擇 Vercel AI Gateway。",
 
@@ -2750,12 +3127,105 @@ const traditionalChinese = {
   "Choose a connection in Settings and save before sharing your screen.":
     "請先在設定中選擇連線方式並儲存，再分享螢幕。",
 
+  "Local Whisper disconnected. Restart whisper-server and try again.":
+    "與本機 Whisper 的連線已中斷。請重新啟動 whisper-server，然後再試一次。",
+  "Local speech recognition failed. Check whisper-server.":
+    "本機語音辨識失敗。請檢查 whisper-server。",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
     "本機 Whisper 超過 {seconds} 秒仍未完成辨識。請縮短指令或改用較小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "本機模型超過 {seconds} 秒仍未回覆。請改用較小的模型或縮短請求。",
   "Choose an installed Ollama model with vision support.":
     "請從已安裝的 Ollama 模型中選擇能看懂螢幕內容的模型。",
+
+  // Messages that reach the translator after something went wrong.
+  "Select an available ChatGPT vision model in Settings.":
+    "請在設定中選擇能看懂螢幕內容的 ChatGPT 模型。",
+  "Choose OpenAI for this key.": "若要使用此金鑰，請選擇 OpenAI。",
+  "Choose Google for this key.": "若要使用此金鑰，請選擇 Google。",
+  "Install python3 and recheck.": "請安裝 python3，然後重新檢查。",
+  "Whisper has no speech model for this language. Type a command or choose another connection.":
+    "Whisper 沒有適用於此語言的語音模型。請鍵入指令或選擇其他連線方式。",
+  "Choose a locally installed Ollama model.":
+    "請選擇本機已安裝的 Ollama 模型。",
+  "Ollama cloud models are disabled in local mode.":
+    "本機模式下無法使用 Ollama 雲端模型。",
+  "Paused · The pointer moved off target": "已暫停 · 滑鼠指標離開了目標。",
+  "Paused · Click the window you want to use, then try again.":
+    "已暫停 · 請按一下要操作的視窗，然後重試。",
+  "Paused · Another action is pending.": "已暫停 · 另一個操作尚未完成。",
+  "Paused · That action had no visible effect.":
+    "已暫停 · 操作後螢幕沒有變化。",
+  "Paused · Couldn’t confirm this button. No second click was sent.":
+    "已暫停 · 無法確認這個按鈕，因此沒有再次點按。",
+  "Waiting for a screen image. Retry your request.":
+    "尚未收到螢幕畫面。請重新發出指令。",
+  "Gemini Live upload stalled. Check your connection.":
+    "傳送到 Gemini Live 的資料停滯了。請檢查網路連線。",
+  "Choose a Gemini Live model in Settings.":
+    "請在設定中選擇 Gemini Live 模型。",
+  "Action did not match the spoken command.":
+    "該操作與你說的指令不符，因此沒有執行。",
+  "ChatGPT ended the turn during an action.":
+    "ChatGPT 在操作進行時結束了回覆。",
+  "The Studio model changed. Refresh your connection in Settings.":
+    "Studio 模型已變更。請在設定中重新整理連線。",
+  "MiniCPM is falling behind. Close other models and try again.":
+    "MiniCPM 處理不及。請關閉其他模型，然後重試。",
+  "Choose an OpenRouter model with audio input in Settings.":
+    "請在設定中選擇支援音訊輸入的 OpenRouter 模型。",
+  "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.":
+    "無法保留剪貼簿中的內容，因此沒有貼上。請複製其他內容，然後重試。",
+  "Clipboard changed. Nothing was pasted.": "剪貼簿內容已變更，因此沒有貼上。",
+  "Couldn’t put your clipboard back.": "無法還原剪貼簿中原來的內容。",
+  "Opensky could not enable start at login.": "無法開啟「登入時開啟」設定。",
+  "Opensky could not disable start at login.": "無法關閉「登入時開啟」設定。",
+  "Can't verify the display selected in GNOME.":
+    "無法確認在 GNOME 中選擇的顯示器。",
+  "Input requires GNOME, Hyprland or an X11 session.":
+    "只有在 GNOME、Hyprland 或 X11 工作階段中才能點按和輸入。",
+  "Hyprland rejected the action. Check your Hyprland version.":
+    "Hyprland 拒絕了該操作。請檢查 Hyprland 的版本。",
+  "Hyprland control currently requires a single active output.":
+    "在 Hyprland 中，目前只有啟用單一顯示器時才能控制。",
+  "Cannot read the Hyprland pointer.": "無法讀取 Hyprland 的滑鼠指標位置。",
+  "No saved workflows": "沒有已儲存的工作流程",
+  "Workflow complete": "工作流程已完成",
+  "Couldn’t confirm the result. Workflow paused.":
+    "無法確認結果，工作流程已暫停。",
+  "No current screen. Paused.": "看不到目前的螢幕，已暫停。",
+  "The active window changed.": "目前的視窗已變更。",
+  "The workflow target changed.": "工作流程的目標已變更。",
+  "Expected one matching control in the active window.":
+    "無法確認目前視窗中剛好有一個符合條件的控制項。",
+  "Check the workflow name and arguments.": "請檢查工作流程的名稱和輸入內容。",
+  "Check the workflow JSON.": "請檢查工作流程的 JSON。",
+  "Check the saved workflows.": "請檢查已儲存的工作流程檔案。",
+  "Type changes to saved workflows in the bar.":
+    "若要變更已儲存的工作流程，請在輸入列中鍵入。",
+  "Use a short workflow name with letters, numbers or hyphens.":
+    "請使用由英文字母、數字或連字號組成的簡短工作流程名稱。",
+  "This workflow already exists.": "已有同名的工作流程。",
+  "Workflow not found.": "找不到該工作流程。",
+  "Specify only a workflow name.": "請只輸入工作流程名稱。",
+  "This workflow takes no inputs.": "此工作流程不接受輸入內容。",
+  "Expected a local command.": "步驟只能使用內建指令。",
+  "Unknown workflow step.": "未知的工作流程步驟。",
+  "Expected a control name up to 96 characters.":
+    "請輸入不超過 96 個字元的控制項名稱。",
+  "Use a separate input such as type {{query}}.":
+    "請標出要填入內容的位置，例如 type {{query}}。",
+  "OpenRouter model list unavailable.": "無法取得 OpenRouter 的模型清單。",
+  "TrustedRouter model list unavailable.":
+    "無法取得 TrustedRouter 的模型清單。",
+  "Vercel AI Gateway model list unavailable.":
+    "無法取得 Vercel AI Gateway 的模型清單。",
+  "DeepSeek model list unavailable.": "無法取得 DeepSeek 的模型清單。",
+  "Response interrupted.": "回覆已中斷。",
+  "Missing local transcript.": "沒有收到語音辨識結果。",
+  "Use an address that starts with https://. Without it, only servers on your own network are allowed.":
+    "請使用以 https:// 開頭的位址。否則只能連接你自己網路中的伺服器。",
+  "Codex request failed.": "ChatGPT 連接器無法處理請求。",
 };
 
 const translations = {

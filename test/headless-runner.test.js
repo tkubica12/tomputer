@@ -5,7 +5,12 @@ const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const { createRunner } = require("../app/headless/runner");
-const { createOpen, linuxFolder } = require("../app/headless/open");
+const {
+  createOpen,
+  linuxFolder,
+  windowsFolder,
+} = require("../app/headless/open");
+const { folders } = require("../app/commands");
 const { windowsApps } = require("../app/windows-apps");
 
 const bounds = { x: 100, y: 50, width: 1280, height: 800 };
@@ -150,6 +155,22 @@ test("a positioned scroll corrects a small landing error before one wheel event"
     assert.deepEqual(d.state.pointer, { x: 740, y: 450 }, platform);
     assert.deepEqual(input(d.log), [["scroll", 300]], platform);
   }
+});
+
+test("on Windows the mouse rests before a scroll, so it isn't counted twice", async () => {
+  const before = async (platform, action) => {
+    const d = desk();
+    const delay = async (ms) => d.log.push(["wait", ms]);
+    await runner(d, { platform, delay }).act([
+      { action, x: 500, y: 500, ...(action === "scroll" ? { dy: 300 } : {}) },
+    ]);
+    const sent = d.log.findIndex(([kind]) => kind === action);
+    return d.log.slice(0, sent).filter(([kind]) => kind === "wait");
+  };
+  assert.deepEqual(await before("win32", "scroll"), [["wait", 100]]);
+  assert.deepEqual(await before("win32", "click"), [["wait", 15]]);
+  assert.deepEqual(await before("darwin", "scroll"), []);
+  assert.deepEqual(await before("linux", "scroll"), []);
 });
 
 test("a scroll cannot correct past Stop, a changed target or a large movement", async () => {
@@ -466,6 +487,61 @@ test("Windows rechecks keyboard focus after the final asynchronous verification"
   }
 });
 
+test("Linux keys stop as soon as another window has the keyboard", async () => {
+  const text = "private note";
+  for (const [keys, step] of [
+    [3, { action: "type", text }],
+    // During the last key, so even a single character isn't reported as done.
+    [text.length, { action: "type", text }],
+    [1, { action: "type", text: "a" }],
+    // While Opensky looks at the pointer before the first key.
+    [0, { action: "type", text }],
+    [0, { action: "press", text: "enter" }],
+  ]) {
+    const d = desk();
+    let window = "one";
+    const sent = [];
+    d.driver.keyboardTarget = async () => window;
+    d.driver.type = d.driver.press = async (value) => {
+      sent.push([window, value]);
+      if (sent.length === keys) window = "two";
+    };
+    if (!keys)
+      d.state.drift = (point, reads) => {
+        if (reads > 1) window = "two";
+        return point;
+      };
+    await assert.rejects(runner(d).act([step]), /target changed/);
+    assert.equal(sent.length, keys);
+    assert(sent.every(([to]) => to === "one"));
+  }
+  // The driver looks once more itself, after it had to wait for a new key.
+  const d = desk();
+  const windows = ["one", "one"];
+  d.driver.keyboardTarget = async () => windows.shift() ?? "two";
+  d.driver.type = async (value, signal, expected, check) => {
+    assert.equal(expected, "one");
+    await check();
+    assert.fail("typed after the check");
+  };
+  await assert.rejects(
+    runner(d).act([{ action: "type", text }]),
+    /target changed/,
+  );
+});
+
+test("Linux sends no key if the window with the keyboard can't be read", async () => {
+  for (const step of [
+    { action: "type", text: "hello" },
+    { action: "press", text: "enter" },
+  ]) {
+    const d = desk();
+    d.driver.keyboardTarget = async () => null;
+    await assert.rejects(runner(d).act([step]), /target changed/);
+    assert.deepEqual(d.log, []);
+  }
+});
+
 test("Windows opens allowlisted apps with the app's launcher", async () => {
   const opened = [];
   const open = createOpen({
@@ -481,8 +557,13 @@ test("Windows opens allowlisted apps with the app's launcher", async () => {
 });
 
 function fakeSpawn(calls) {
-  return (file, args) => {
-    calls.push([file, ...args]);
+  return (file, args, { windowsVerbatimArguments: ready } = {}) => {
+    // Windows gets one line. Node only adds quotes to a path with a space.
+    const line = (arg) =>
+      file === "explorer.exe" && !ready && /\s/.test(arg)
+        ? '"' + arg + '"'
+        : arg;
+    calls.push([file, ...args.map(line)]);
     const child = new EventEmitter();
     child.unref = () => {};
     setImmediate(() => child.emit("spawn"));
@@ -499,6 +580,7 @@ test("open videos uses Movies only on a Mac", async (t) => {
       platform,
       home,
       env: {},
+      knownFolder: () => path.join(home, "Videos"),
       exec: async (file, args) => calls.push([file, ...args]),
       run: fakeSpawn(calls),
     })("videos");
@@ -512,7 +594,7 @@ test("open videos uses Movies only on a Mac", async (t) => {
   await open("linux");
   assert.deepEqual(calls, [
     ["/usr/bin/open", movies],
-    ["explorer.exe", videos],
+    ["explorer.exe", '"' + videos + '"'],
     ["xdg-open", videos],
   ]);
 });
@@ -551,6 +633,7 @@ test("open on Linux finds folders the desktop renamed, like the app", async (t) 
       platform,
       home,
       env,
+      knownFolder: () => path.join(home, "Desktop"),
       exec: async (file, args) => calls.push([file, ...args]),
       run: fakeSpawn(calls),
     })(name);
@@ -567,10 +650,114 @@ test("open on Linux finds folders the desktop renamed, like the app", async (t) 
     ["xdg-open", path.join(home, "Downloads")],
     ["xdg-open", path.join(home, "Dokumente")],
     ["xdg-open", path.join(home, "Téléchargements")],
-    ["explorer.exe", path.join(home, "Desktop")],
+    ["explorer.exe", '"' + path.join(home, "Desktop") + '"'],
     ["/usr/bin/open", path.join(home, "Desktop")],
   ]);
 });
+
+test("Windows opens the folder where it is now, such as in OneDrive", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-open-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  // Moving a folder to OneDrive can leave the old one behind.
+  const moved = path.join(home, "OneDrive", "桌面");
+  fs.mkdirSync(path.join(home, "Desktop"));
+  fs.mkdirSync(moved, { recursive: true });
+  const calls = [],
+    asked = [];
+  let answer = () => moved;
+  const open = createOpen({
+    platform: "win32",
+    home,
+    run: fakeSpawn(calls),
+    knownFolder: (name) => (asked.push(name), answer()),
+  });
+  await open("desktop");
+  assert.deepEqual(asked, ["desktop"]);
+  assert.deepEqual(calls, [["explorer.exe", '"' + moved + '"']]);
+  // Never the old folder instead, and never a private path in the message.
+  for (const failed of [
+    () => null,
+    () => path.join(home, "Gone"),
+    () => {
+      throw Error("private " + home);
+    },
+  ]) {
+    answer = failed;
+    await assert.rejects(open("desktop"), {
+      message: "Could not open the desktop folder.",
+    });
+  }
+  assert.equal(calls.length, 1);
+});
+
+test("a comma in a folder's name doesn't open another folder on Windows", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-open-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  // File Explorer reads what follows a bare comma as something else, and then
+  // opens Documents.
+  for (const name of ["Fotos,2026", "OneDrive - Foo, Inc", "Bilder"]) {
+    const dir = path.join(home, name);
+    fs.mkdirSync(dir);
+    const calls = [];
+    await createOpen({
+      platform: "win32",
+      home,
+      run: fakeSpawn(calls),
+      knownFolder: () => dir,
+    })("pictures");
+    assert.deepEqual(calls, [["explorer.exe", '"' + dir + '"']]);
+  }
+});
+
+test("Windows is asked for a folder by its fixed ID, and the answer is freed", () => {
+  const ids = [],
+    freed = [];
+  let result = 0;
+  const system = {
+    SHGetKnownFolderPath(id, flags, user, out) {
+      assert.deepEqual([id.length, flags, user], [16, 0, null]);
+      ids.push(id.toString("hex"));
+      out[0] = result ? null : 7n;
+      return result;
+    },
+    CoTaskMemFree: (pointer) => freed.push(pointer),
+  };
+  const ffi = {
+    load: () => ({
+      func: (signature) => system[signature.match(/\w+(?=\()/)[0]],
+    }),
+    decode: { string16: (pointer) => pointer === 7n && "D:\\Bilder" },
+  };
+  for (const name of folders)
+    assert.equal(windowsFolder(name, ffi), "D:\\Bilder");
+  // The first three parts of a GUID are stored with the lowest byte first.
+  assert.deepEqual(
+    Object.fromEntries(folders.map((name, i) => [name, ids[i]])),
+    {
+      desktop: "3accbfb42cdb4c42b0297fe99a87c641",
+      downloads: "90e24d373f126545916439c4925e467b",
+      documents: "d09ad3fd8f23af46adb46c85480369c7",
+      pictures: "3081e2331e4e7646835a98395c3bc3bb",
+      videos: "1d9b9818b5995b45841cab7c74e4ddfc",
+    },
+  );
+  assert.deepEqual(
+    freed,
+    folders.map(() => 7n),
+  );
+  result = -2147024894; // The folder isn't there.
+  assert.equal(windowsFolder("desktop", ffi), null);
+  assert.equal(freed.at(-1), null);
+});
+
+test(
+  "Windows itself names every folder",
+  { skip: process.platform !== "win32" },
+  () => {
+    for (const name of folders)
+      assert(path.isAbsolute(windowsFolder(name)), name);
+  },
+);
 
 test("Linux config uses POSIX paths even when tested on Windows", () => {
   const pictures = (text) => linuxFolder(text, "pictures", "/home/user");

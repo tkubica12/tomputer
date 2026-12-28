@@ -59,6 +59,7 @@ function setup(t, controls = [other, save], reviewMode) {
 
 test("numbers accept exact commands, digits and spoken numbers, never model steps", () => {
   assert.equal(numberCommand("Hey Opensky, please show numbers."), "show");
+  assert.equal(numberCommand("Hey Opensky. Show numbers."), "show");
   assert.equal(numberCommand("Hide the numbers!"), "hide");
   assert.equal(numberCommand("Click 7."), 7);
   assert.equal(numberCommand("Click number twenty-one, please."), 21);
@@ -97,6 +98,14 @@ test("an ordinary request that starts with a number isn't a selection", () => {
     "click 2-factor authentication",
     "click 3D view",
     "click 2nd result",
+    "Click 10:30.",
+    "Click 10:30 AM.",
+    "Click 9:00 a.m.",
+    "Click 2 p.m.",
+    "click 5:00 pm slot",
+    "click 16:9",
+    "Click 100%.",
+    "click 50% off",
   ]) {
     assert.equal(numberCommand(text), undefined, text);
     // With numbers on the screen, it could be a misheard one.
@@ -113,6 +122,11 @@ test("an ordinary request that starts with a number isn't a selection", () => {
     "click number three dots",
     "click 7, 8",
     "click seventy one",
+    "click number 10:30",
+    "click 7 and 10:30",
+    "click 7 then. scroll",
+    "click 7: 8",
+    "click 7.5",
   ])
     assert.equal(numberCommand(text), 0, text);
 });
@@ -363,6 +377,10 @@ test("Stop while capturing a numbered review cannot open a late prompt", async (
 
 test("an empty or unsupported window never starts a session", async (t) => {
   const { numbers, events } = setup(t, []);
+  // GNOME has no display to measure until it shares one.
+  numbers.size = () => {
+    throw Error("Can't verify the display selected in GNOME.");
+  };
   assert.match(await numbers.run("show"), /No supported controls/);
   assert(!numbers.active);
   assert.deepEqual(events, []);

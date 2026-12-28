@@ -7,21 +7,29 @@ const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { compileFunction, runInNewContext } = require("node:vm");
 const { EventEmitter } = require("node:events");
-const { credentials, modelSettings } = require("../app/providers");
+const { codexModels, credentials, modelSettings } = require("../app/providers");
 
 // Run the real connection and settings handlers with a fake key store, disk
 // and provider. Each key check completes when the test chooses.
-function session(initial = {}, env = {}, disk = {}) {
+function session(initial = {}, env = {}, file) {
   const handlers = {};
   const checks = [];
   const catalogs = [];
   const writes = [];
+  const installs = [];
+  const clients = [];
+  const codex = { works: true, outdated: false };
   const ipcMain = new EventEmitter();
   ipcMain.handle = (name, fn) => (handlers[name] = fn);
   const mocks = {
     "./tomputer/main": require("./tomputer/upstream"), // tomputer: exercise upstream providers
     electron: {
-      app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
+      app: {
+        commandLine: { appendSwitch() {} },
+        requestSingleInstanceLock: () => false,
+        quit() {},
+        on() {},
+      },
       ipcMain,
       globalShortcut: { unregister() {}, isRegistered: () => false },
       safeStorage: {
@@ -47,6 +55,20 @@ function session(initial = {}, env = {}, disk = {}) {
         }
         close() {}
       },
+      Subscription: class {
+        constructor(_, callbacks) {
+          clients.push(callbacks);
+        }
+        close() {}
+      },
+      inspect: async () => codex,
+    },
+    "./connector": {
+      async installConnector({ progress }) {
+        installs.push(1);
+        progress(150e6, 150e6);
+        if (codex.download) throw codex.download;
+      },
     },
     "./updates": { Updates: class {} },
     "./controls/platform": { platformAccess: () => ({ close() {} }) },
@@ -65,12 +87,9 @@ function session(initial = {}, env = {}, disk = {}) {
         return check.promise;
       },
     },
-    "node:fs": disk.fs || {
-      openSync: () => 1,
-      writeFileSync: (_, data) => writes.push(JSON.parse(data)),
-      closeSync() {},
-      renameSync() {},
-    },
+    "./save-file": file
+      ? require("../app/save-file")
+      : { saveFile: (_, data) => writes.push(JSON.parse(data)) },
   };
   const filename = require.resolve("../app/main");
   const load = createRequire(filename);
@@ -79,15 +98,20 @@ function session(initial = {}, env = {}, disk = {}) {
       `\nconfigPath = file;
       config = { provider: "chatgpt", ...initial };
       setup = { owns: () => true, send() {}, ended() {}, stopTrial() {} };
-      settings = () => ({ provider: provider(), model: config.models?.[provider()] });`,
+      settings = () => ({
+        provider: provider(),
+        model: config.models?.[provider()],
+        ...chatHearing(),
+      });
+      return () => settings();`,
     ["require", "process", "initial", "file"],
     { filename },
   );
-  boot(
+  const settings = boot(
     (name) => mocks[name] ?? load(name),
     { platform: "win32", env: { ...env }, argv: [] },
     initial,
-    disk.file,
+    file,
   );
   const invoke = (name, ...args) => handlers[name]({}, ...args);
   const connect = (model) =>
@@ -96,7 +120,19 @@ function session(initial = {}, env = {}, disk = {}) {
       model,
       key: "synthetic-" + model,
     });
-  return { checks, writes, invoke, connect, catalogs };
+  const warm = () => ipcMain.emit("warm", {});
+  return {
+    checks,
+    writes,
+    invoke,
+    connect,
+    catalogs,
+    codex,
+    installs,
+    clients,
+    settings,
+    warm,
+  };
 }
 
 test("More models checks just the chosen local model before switching", async () => {
@@ -162,6 +198,78 @@ test("a ChatGPT model change requires a current, available vision model", async 
   );
 });
 
+test("Settings knows whether the chosen ChatGPT model can hear", async () => {
+  const data = [
+    { model: "sees", inputModalities: ["image"] },
+    { model: "hears", inputModalities: ["image", "audio"] },
+  ];
+  const { invoke, catalogs, settings, clients, warm } = session({
+    models: { chatgpt: "sees" },
+  });
+  const known = ({ deaf, hearers }) => [deaf, [...hearers]];
+  assert.deepEqual(known(settings()), [null, []], "nobody asked yet");
+  // The connector tells when it starts, without another question.
+  warm();
+  clients[0].selected("sees", codexModels(data));
+  assert.deepEqual(known(settings()), [true, ["hears"]]);
+  const choose = async (model) => {
+    const pending = invoke("connect", { connection: "chatgpt", model });
+    await Promise.resolve();
+    catalogs.shift().resolve({ data });
+    return pending;
+  };
+  assert.deepEqual(known(await choose("hears")), [false, ["hears"]]);
+  assert.deepEqual(known(await choose("sees")), [true, ["hears"]]);
+  // With text from this computer, or another AI, it makes no difference.
+  await invoke("set", "localVoice", true);
+  assert.equal(settings().deaf, false);
+  await invoke("set", "localVoice", false);
+  assert.equal(settings().deaf, true);
+  await invoke("connect", { connection: "here", model: "qwen3-vl-2b" });
+  assert.equal(settings().deaf, false);
+});
+
+test("a model that an old Codex doesn't know says how to get it", async () => {
+  const { invoke, writes, catalogs, codex } = session({
+    models: { chatgpt: "gpt-5.5" },
+  });
+  codex.outdated = true;
+  const pending = invoke("connect", {
+    connection: "chatgpt",
+    model: "gpt-6.1-terra",
+  });
+  await Promise.resolve();
+  const data = [{ model: "gpt-5.5", inputModalities: ["image"] }];
+  catalogs.shift().resolve({ data });
+  await assert.rejects(
+    pending,
+    /needs a newer ChatGPT connector\. Press Switch/,
+  );
+  assert.equal(writes.length, 0);
+});
+
+test("setup replaces a missing, broken or old Codex and keeps a current one", async () => {
+  const { invoke, codex, installs } = session();
+  await invoke("connector");
+  assert.equal(installs.length, 0);
+  codex.outdated = true;
+  await invoke("connector");
+  assert.equal(installs.length, 1);
+  // Without the download, an older Codex may still have a model that works.
+  codex.download = Object.assign(Error("offline"), { kind: "offline" });
+  await invoke("connector");
+  assert.equal(installs.length, 2);
+  Object.assign(codex, { works: false, outdated: false });
+  await assert.rejects(invoke("connector"), /couldn’t be downloaded/);
+  codex.download.kind = "certificate";
+  await assert.rejects(invoke("connector"), /server’s certificate/);
+  codex.download.kind = "space";
+  await assert.rejects(invoke("connector"), /enough free space/);
+  delete codex.download;
+  await invoke("connector");
+  assert.equal(installs.length, 6);
+});
+
 test("a partial settings write or failed replacement preserves the saved preferences", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-preferences-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -170,25 +278,24 @@ test("a partial settings write or failed replacement preserves the saved prefere
   const original = JSON.stringify(initial);
   fs.writeFileSync(file, original, { mode: 0o600 });
   let failure = "write";
-  const disk = {
-    file,
-    fs: {
-      ...fs,
-      writeFileSync(target, data, options) {
-        if (failure === "write") {
-          fs.writeFileSync(target, data.slice(0, 4), options);
-          throw Error("Disk full");
-        }
-        fs.writeFileSync(target, data, options);
-      },
-      renameSync(from, to) {
-        if (failure === "rename") throw Error("File in use");
-        fs.renameSync(from, to);
-      },
-    },
-  };
-  const { invoke } = session(initial, {}, disk);
-  for (failure of ["write", "rename"]) {
+  const { writeFileSync, fsyncSync, renameSync } = fs;
+  t.mock.method(fs, "writeFileSync", (target, data, options) => {
+    if (failure === "write") {
+      writeFileSync(target, data.slice(0, 4), options);
+      throw Error("Disk full");
+    }
+    writeFileSync(target, data, options);
+  });
+  t.mock.method(fs, "fsyncSync", (fd) => {
+    if (failure === "flush") throw Error("Disk full");
+    fsyncSync(fd);
+  });
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (failure === "rename") throw Error("File in use");
+    renameSync(from, to);
+  });
+  const { invoke } = session(initial, {}, file);
+  for (failure of ["write", "flush", "rename"]) {
     await assert.rejects(
       async () => invoke("set", "reviewMode", "matters"),
       /Disk full|File in use/,
@@ -205,6 +312,7 @@ test("a partial settings write or failed replacement preserves the saved prefere
   if (process.platform !== "win32")
     assert.equal(fs.statSync(file).mode & 0o077, 0);
   assert.deepEqual(fs.readdirSync(dir), ["preferences.json"]);
+  assert.equal(fs.fsyncSync.mock.callCount(), 3);
 });
 
 test("Switch AI can check an inactive OpenRouter environment key without exposing it", async () => {
@@ -279,6 +387,30 @@ test("Switch AI can check an inactive OpenRouter environment key without exposin
   assert.equal(row(), undefined);
   ui.prefs.provider = "routerlive";
   assert.equal(row(), undefined);
+});
+
+test("an entered key is checked and used although Windows has one too", async () => {
+  const env = { DEEPSEEK_API_KEY: "sk-from-windows" };
+  const { checks, writes, invoke } = session({}, env);
+  const enter = (key) =>
+    invoke("connect", { connection: "deepseek", model: "deepseek-flash", key });
+  const refused = enter("sk-mistyped");
+  assert.equal(checks[0].args[2], "sk-mistyped");
+  checks[0].reject(Error("Refused"));
+  await assert.rejects(refused, /Refused/);
+  assert.deepEqual(writes, []);
+
+  const accepted = enter("sk-entered");
+  assert.equal(checks[1].args[2], "sk-entered");
+  checks[1].resolve();
+  await accepted;
+  assert.equal(writes[0].provider, "deepseek");
+  const saved = Buffer.from(writes[0].deepseekSecret, "base64").toString();
+  assert.equal(saved, "sk-entered");
+  assert.ok(!JSON.stringify(writes).includes(env.DEEPSEEK_API_KEY));
+  invoke("forgetKey");
+  assert.equal(writes[1].deepseekSecret, undefined);
+  assert.equal(writes[1].enteredKeys, undefined);
 });
 
 test("an earlier check cannot undo a newer model, key or setup progress", async () => {

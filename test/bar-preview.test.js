@@ -53,7 +53,10 @@ function loadBar(options = {}) {
       },
       getContext: () => ({ measureText: (t) => ({ width: t.length * 7 }) }),
       focus() {
-        sandbox.document.activeElement = this;
+        if (!this.hidden) sandbox.document.activeElement = this;
+      },
+      closest(selector) {
+        return selector === "[hidden]" && this.hidden ? this : null;
       },
       async play() {
         await options.play?.(this.srcObject);
@@ -142,9 +145,22 @@ function loadBar(options = {}) {
   };
   const source = fs.readFileSync(path.join(__dirname, "../app/bar.js"), "utf8");
   vm.runInNewContext(source, sandbox, { filename: "bar.js" });
+  if (options.settings) {
+    sandbox.window = new EventTarget();
+    sandbox.document.addEventListener = () => {};
+    get("bar").addEventListener = () => {};
+    const file = path.join(__dirname, "../app/settings.js");
+    vm.runInContext(fs.readFileSync(file, "utf8"), sandbox);
+    // Drawing a page needs everything in it. Opening one is enough here.
+    vm.runInContext("go = (next) => (page = next)", sandbox);
+  }
   if (options.platform) {
     sandbox.platform = options.platform;
     vm.runInContext("prefs = { platform }", sandbox);
+  }
+  if (options.prefs) {
+    sandbox.saved = options.prefs;
+    vm.runInContext("prefs = saved; settled = true", sandbox);
   }
   const text = (node) =>
     typeof node === "string"
@@ -161,6 +177,11 @@ function loadBar(options = {}) {
     ui: (name, data) => emit(name, data),
     key: (event) => sandbox.document.onkeydown(event),
     submit: () => get("command").onsubmit({ preventDefault() {} }),
+    // What a key or an input method puts into the field.
+    type(value) {
+      get("prompt").value = value;
+      get("prompt").oninput();
+    },
   };
 }
 
@@ -312,8 +333,6 @@ for (const [id, name] of [
     await enter(true);
     assert.equal(processors.length, 1);
     assert.deepEqual(sent, [["command", "scroll down"]]);
-    await enter(false);
-    assert.deepEqual(sent.at(-1), ["stop"]);
   });
 
 test("Enter repeat handling leaves composition, editing and Stop alone", () => {
@@ -521,6 +540,40 @@ test("a reply is shown as text, with only bold, lists and web addresses formatte
   assert.deepEqual([...last.children], ["http://example.com"]);
 });
 
+test("steps in a reply keep their numbers across blank lines and bullets", async () => {
+  const { get, ui } = loadBar();
+  for (const [text, expected] of [
+    ["1. Open\n\n2. Choose\n\n3. Save", ["ol 1", "ol 2", "ol 3"]],
+    ["1. Open\n   - Dock\n2. Choose\n3. Save", ["ol 1", "ul", "ol 2"]],
+    ["24. Dezember ist ein Donnerstag.", ["ol 24"]],
+    ["2026. That was the year.", ["p"]],
+  ]) {
+    await ui("end", { kind: "reply", text });
+    const [reply] = get("sheet").children;
+    assert.deepEqual(
+      [...reply.children].map(({ localName, start }) =>
+        [localName, start].filter(Boolean).join(" "),
+      ),
+      expected,
+    );
+  }
+});
+
+test("a screen reader hears a reply without its marks, and its name", async () => {
+  const { get, ui, text } = loadBar();
+  await ui("end", {
+    kind: "reply",
+    text: "## Today\n\n**Three** things are open, 2 ** 3 and #4.\n\n1. First\n2. **Second**",
+  });
+  assert.equal(
+    text("live"),
+    "Today\n\nThree things are open, 2 ** 3 and #4.\n\n1. First\n2. Second",
+  );
+  const [reply] = get("sheet").children;
+  assert.equal(reply.role, "region");
+  assert.equal(reply["aria-label"], "Answer");
+});
+
 test("download progress doesn't cover a reply or come back after it is closed", async () => {
   const { get, ui, text } = loadBar();
   const update = (percent) =>
@@ -650,6 +703,47 @@ test("only the current voice startup error reaches the bar after reset", async (
     assert.equal(get("sheet").dataset.kind === "notice", shown, next);
     await ui("reset");
   }
+});
+
+test("a microphone that can't be used gets words that help, once on opening", async () => {
+  let refused = true;
+  const track = { stop() {}, readyState: "live" };
+  const { get, sent, submit, ui } = loadBar({
+    prefs: {
+      onboarded: true,
+      configured: true,
+      autoListen: true,
+      permissions: { mic: "test" },
+    },
+    getUserMedia: async () => {
+      if (refused)
+        throw new DOMException("Requested device not found", "NotFoundError");
+      return { getTracks: () => [track], getAudioTracks: () => [track] };
+    },
+  });
+  const opened = async () => {
+    sent.length = 0;
+    await ui("opened");
+    await new Promise(setImmediate);
+    const stopped = sent.filter(([name]) => name === "stop");
+    await ui("reset");
+    // The browser's own words never show.
+    assert.equal(get("sheet").hidden, true);
+    return stopped;
+  };
+  // The main process knows what to say about "microphone".
+  assert.deepEqual(await opened(), [["stop", "microphone"]]);
+  assert.deepEqual(await opened(), [["stop"]]);
+  // Somebody who asks to speak hears about it every time.
+  sent.length = 0;
+  await submit();
+  assert.deepEqual(sent, [["stop", "microphone"]]);
+  await ui("reset");
+  // After it worked, a new problem is news again.
+  refused = false;
+  assert.deepEqual(await opened(), []);
+  refused = true;
+  assert.deepEqual(await opened(), [["stop", "microphone"]]);
 });
 
 test("the bar keeps setup's trial number with the microphone request", async () => {
@@ -1064,6 +1158,24 @@ test("a cancelled screen open during voice startup leaves the microphone on", as
   ]);
 });
 
+test("voice keeps listening when Windows refuses live video of the screen", async (t) => {
+  const { submit, sent, ui, processors } = loadBar({
+    platform: "win32",
+    invoke: async () => ({ rate: 24000, capture: true }),
+    async getDisplayMedia() {
+      throw Object.assign(Error("no source"), { name: "NotReadableError" });
+    },
+  });
+  t.after(() => ui("reset"));
+  await submit();
+  const data = new ArrayBuffer(960);
+  processors[0].port.onmessage({ data });
+  assert.deepEqual(sent, [["audio", data]]);
+  // The first request that needs the screen hears about it.
+  await ui("media", { id: 1, kind: "frame" });
+  assert.match(sent[1][3], /Check screen capture in Windows Settings/);
+});
+
 test("voice startup still stops when its current screen fails to play", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const failed = screenStream("failed");
@@ -1102,6 +1214,60 @@ test("a second press while voice connects opens no extra microphone", async () =
   assert.deepEqual(sent, []);
   await ui("reset");
   assert.equal(stopped, 1);
+});
+
+test("opening Settings ends the microphone and screen sharing", async (t) => {
+  const track = { stop: t.mock.fn() };
+  const screen = { stop: t.mock.fn() };
+  const { sent, ui, get, submit } = loadBar({
+    settings: true,
+    invoke: async (name) =>
+      name === "voice" ? { rate: 24000, capture: true } : new Promise(() => {}),
+    getUserMedia: async () => ({
+      getAudioTracks: () => [track],
+      getTracks: () => [track],
+    }),
+    getDisplayMedia: async () => ({
+      getVideoTracks: () => [screen],
+      getTracks: () => [screen],
+    }),
+  });
+  t.after(() => ui("reset"));
+  // Without a microphone in use, there's nothing to stop.
+  get("gear").onclick();
+  assert.equal(get("settings").hidden, false);
+  assert.deepEqual(sent, []);
+  get("settings").hidden = true;
+  await submit();
+  await ui("end", { kind: "missed", text: "Didn’t catch that" });
+  assert.equal(get("gear").hidden, false);
+  get("gear").onclick();
+  assert.equal(get("settings").hidden, false);
+  assert.deepEqual(sent, [["stop"]]);
+  assert.equal(track.stop.mock.callCount(), 1);
+  assert.equal(screen.stop.mock.callCount(), 1);
+});
+
+test("opening Settings while voice connects never opens the microphone", async () => {
+  const connecting = Promise.withResolvers();
+  let microphones = 0;
+  const { sent, get, submit } = loadBar({
+    settings: true,
+    invoke: (name) =>
+      name === "voice" ? connecting.promise : new Promise(() => {}),
+    getUserMedia: async () => {
+      microphones++;
+      throw Error("Opened behind Settings");
+    },
+  });
+  const start = submit();
+  get("gear").onclick();
+  connecting.resolve({ rate: 24000, capture: true });
+  await start;
+  assert.equal(microphones, 0);
+  assert.equal(get("settings").hidden, false);
+  assert.equal(get("wave").hidden, true);
+  assert.deepEqual(sent, [["stop"]]);
 });
 
 test("Carry on with no transcript resumes the same live microphone", async (t) => {
@@ -1146,18 +1312,18 @@ test("the bar takes a new request after someone took over", async () => {
     const bar = loadBar();
     await bar.ui("end", { kind: "paused", text: "Paused. You took over." });
     assert.equal(bar.get("carry").hidden, false);
-    assert.equal(bar.get("prompt").hidden, true);
+    assert.equal(bar.get("bar").classList.contains("unseen"), true);
     return bar;
   };
   // Opening it again.
   const opened = await pause();
   await opened.ui("opened");
   assert.equal(opened.get("carry").hidden, true);
-  assert.equal(opened.get("prompt").hidden, false);
+  assert.equal(opened.get("bar").classList.contains("unseen"), false);
   // Typing. The first letter counts, and nothing has to be stopped.
   const typed = await pause();
   typed.key({ key: "h", target: {}, preventDefault() {} });
-  assert.equal(typed.get("prompt").hidden, false);
+  assert.equal(typed.get("bar").classList.contains("unseen"), false);
   assert.equal(typed.get("prompt").value, "h");
   assert.deepEqual(typed.sent, []);
   // With the microphone still on, typing turns it off, as it does while
@@ -1170,6 +1336,161 @@ test("the bar takes a new request after someone took over", async () => {
   heard.key({ key: "h", target: {}, preventDefault() {} });
   assert.equal(heard.get("prompt").value, "h");
   assert.deepEqual(heard.sent, [["stop"]]);
+});
+
+// An input method such as Korean only works in a field that has the keyboard.
+// Without one, the first key arrives as a Latin letter.
+test("the field has the keyboard before the first key, also while it can't be seen", async (t) => {
+  const { get, ui, sent, submit, type, active } = loadBar();
+  t.after(() => ui("reset"));
+  const field = get("prompt");
+  const ready = () => ({
+    keyboard: !field.hidden && active() === field,
+    seen: !get("bar").classList.contains("unseen"),
+  });
+  // Pressing the microphone hides it, and with it the keyboard's place.
+  get("go").focus();
+  await submit();
+  assert.equal(get("go").hidden, true);
+  assert.deepEqual(ready(), { keyboard: true, seen: false });
+  sent.length = 0;
+  type("ㅇ");
+  assert.equal(get("wave").hidden, true);
+  assert.deepEqual(ready(), { keyboard: true, seen: true });
+  assert.equal(field.value, "ㅇ");
+  assert.deepEqual(sent, [["stop"], ["warm"]]);
+  type("안");
+  assert.deepEqual(sent, [["stop"], ["warm"], ["warm"]]);
+
+  // Words that were heard are a request. A key can't change them.
+  field.value = "";
+  await submit();
+  await ui("partial", "open");
+  assert.equal(field.hidden, true);
+  await ui("reset");
+
+  // After a pause it's the same, and there's nothing to stop.
+  await ui("end", { kind: "paused", text: "Paused. You took over." });
+  assert.deepEqual(ready(), { keyboard: true, seen: false });
+  sent.length = 0;
+  type("に");
+  assert.equal(get("carry").hidden, true);
+  assert.deepEqual(ready(), { keyboard: true, seen: true });
+  assert.deepEqual(sent, [["warm"]]);
+
+  // When the work is over, the next request can be typed right away, also
+  // while the bar still says so.
+  field.value = "";
+  await ui("status", "Working…");
+  await ui("end", { kind: "done", text: "Done" });
+  assert.deepEqual(ready(), { keyboard: true, seen: false });
+  sent.length = 0;
+  type("n");
+  assert.equal(get("mark").hidden, true);
+  assert.deepEqual(ready(), { keyboard: true, seen: true });
+  assert.deepEqual(sent, [["warm"]]);
+  field.value = "";
+  await ui("status", "Working…");
+  assert.equal(field.hidden, true);
+  get("stop").focus();
+  await ui("end", {
+    kind: "notice",
+    notice: { title: "Paused", text: "", right: { label: "OK", act: "" } },
+  });
+  assert.equal(get("stop").hidden, true);
+  assert.deepEqual(ready(), { keyboard: true, seen: true });
+  // Later it only gets the keyboard from a click or a key.
+  get("gear").focus();
+  await ui("busy", false);
+  assert.equal(active(), get("gear"));
+});
+
+test("the field doesn't take the keyboard from a button or submit while it can't be seen", async (t) => {
+  const { get, ui, sent, submit, key, active } = loadBar();
+  t.after(() => ui("reset"));
+  await ui("end", { kind: "paused", text: "Paused. You took over." });
+  get("carry").focus();
+  await ui("busy", false);
+  assert.equal(active(), get("carry"));
+  // Someone who just spoke and presses Enter doesn't lose their words.
+  await ui("reset");
+  await submit();
+  sent.length = 0;
+  const preventDefault = t.mock.fn();
+  key({ target: get("prompt"), key: "Enter", preventDefault });
+  assert.equal(preventDefault.mock.callCount(), 1);
+  // Settings can open from the menu meanwhile. What someone writes there, such
+  // as a key, stays there.
+  get("settings").hidden = false;
+  await ui("end", { kind: "paused", text: "Paused. You took over." });
+  assert.equal(get("prompt").hidden, true);
+  key({ target: {}, key: "s", preventDefault: assert.fail });
+  assert.equal(get("prompt").value, "");
+  get("settings").hidden = true;
+  await ui("end", { kind: "paused", text: "Paused. You took over." });
+  // A letter goes into the field by itself.
+  key({ target: get("prompt"), key: "h", preventDefault: assert.fail });
+  assert.equal(get("prompt").value, "");
+  assert.deepEqual(sent, []);
+});
+
+// With Ctrl+Space, that's two keys to go on after any pause.
+test("Enter in the empty bar carries on after a pause", async (t) => {
+  const bar = loadBar();
+  const { get, ui, sent, submit } = bar;
+  t.after(() => ui("reset"));
+  const enter = async (repeat = false) => {
+    let prevented = false;
+    bar.key({
+      target: get("prompt"),
+      key: "Enter",
+      repeat,
+      preventDefault: () => (prevented = true),
+    });
+    if (!prevented) await submit();
+  };
+  const card = (act) => ({
+    kind: "notice",
+    notice: {
+      title: "Paused",
+      text: "A key is still held down.",
+      left: { label: "Stop", act: "dismiss" },
+      right: { label: "Carry on", act },
+    },
+  });
+  for (const pause of [
+    { kind: "paused", text: "Paused. You took over." },
+    card("carry"),
+  ]) {
+    await ui("end", pause);
+    // The Enter that sent the request can still be down.
+    await enter(true);
+    assert.deepEqual(sent, []);
+    await enter();
+    assert.deepEqual(sent.splice(0), [["next", "carry"]]);
+    // One press goes on once.
+    assert.equal(get("sheet").hidden, true);
+    await ui("status", "Working…");
+    await enter();
+    assert.deepEqual(sent, []);
+
+    // What someone wrote is a new request.
+    await ui("end", pause);
+    bar.type("open notes");
+    sent.length = 0;
+    await enter();
+    assert.deepEqual(sent.splice(0), [["command", "open notes"]]);
+  }
+  // It chooses nothing else, and nothing after the card was closed.
+  await ui("end", card("retry"));
+  await enter();
+  await ui("reset");
+  await ui("end", card("carry"));
+  get("prompt").focus();
+  bar.key({ target: get("prompt"), key: "Escape", preventDefault() {} });
+  sent.length = 0;
+  await enter();
+  assert.ok(!sent.some(([name]) => name === "next"));
 });
 
 test("one-window requests discard a screen track or an unidentifiable stream before drawing", async () => {

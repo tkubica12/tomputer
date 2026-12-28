@@ -50,6 +50,27 @@ function whenDrawn(win, show) {
   webContents.once("did-finish-load", loaded);
 }
 
+// The practice panel, centered above the taskbar or the Dock. Its size is worked
+// out each time and never read back from the window: with a scale like 175%,
+// Windows reports it a little wider than asked. The panel reports its height
+// whenever its size changes, so handing that width back made it grow until its
+// buttons were off the screen.
+function coachPlace({ workArea }, height) {
+  // Give up the side margins before shrinking the buttons. Below 320 the
+  // panel scales to fit the remaining space (see #coach in setup.css).
+  const width = Math.min(
+    660,
+    Math.max(320, workArea.width - 140),
+    Math.max(1, workArea.width - 16),
+  );
+  return {
+    width,
+    height,
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: workArea.y + workArea.height - height - 22,
+  };
+}
+
 // First-run setup, and the place where an AI is connected later. Owns three
 // windows: setup itself, the tile that is dragged into System Settings, and
 // the panel that guides the practice tasks on the real desktop.
@@ -129,14 +150,12 @@ class Setup {
     }
     this.start = wanted;
     const { workArea } = screen.getPrimaryDisplay();
-    // On a small screen it shrinks, to 80% at most.
-    const scale = Math.max(
-      0.8,
-      Math.min(
-        1,
-        workArea.width / (size.width + 32),
-        workArea.height / (size.height + 32),
-      ),
+    // On a small screen, or with very large text, it shrinks until all of it
+    // fits. The button that goes on is at the bottom.
+    const scale = Math.min(
+      1,
+      workArea.width / (size.width + 32),
+      workArea.height / (size.height + 32),
     );
     const width = Math.round(size.width * scale);
     const height = Math.round(size.height * scale);
@@ -219,7 +238,7 @@ class Setup {
       16000,
     );
     speech.useLocalTranscription(
-      (audio, signal) => this.transcribe(audio, signal),
+      (audio, signal, clip) => this.transcribe(audio, signal, clip),
       undefined,
       (text) => this.isScroll(text),
     );
@@ -310,20 +329,25 @@ class Setup {
   /* Practice happens on the real desktop, with the real bar. */
   startCoach() {
     if (this.coach && !this.coach.isDestroyed()) return;
-    const { workArea } = screen.getPrimaryDisplay();
-    const width = Math.min(660, workArea.width - 140);
     this.coach = this.create("coach", {
-      width,
-      height: 158,
-      x: Math.round(workArea.x + (workArea.width - width) / 2),
-      y: workArea.y + workArea.height - 158 - 22,
+      ...coachPlace(screen.getPrimaryDisplay(), (this.coachHeight = 158)),
       alwaysOnTop: true,
       skipTaskbar: true,
       ...(mac ? { type: "panel" } : {}),
     });
     const coach = this.coach;
     coach.setAlwaysOnTop(true, "floating");
+    // “How do I make text bigger?” can end with another scale. Windows then
+    // moves the panel itself, sometimes only after it reported the change.
+    let settled;
+    const changed = () => {
+      clearTimeout(settled);
+      settled = setTimeout(() => this.fitCoach(), 500);
+    };
+    screen.on("display-metrics-changed", changed);
     coach.once("closed", () => {
+      clearTimeout(settled);
+      screen.off("display-metrics-changed", changed);
       if (this.coach === coach) this.endCoach();
     });
     whenDrawn(coach, () => {
@@ -349,17 +373,12 @@ class Setup {
       if (this.coach.isVisible()) this.guideBar(card);
     }
   }
-  fitCoach(height) {
+  fitCoach(height = this.coachHeight) {
     if (!this.coach || this.coach.isDestroyed() || !Number.isFinite(height))
       return;
-    const bounds = this.coach.getBounds();
-    const { workArea } = screen.getDisplayMatching(bounds);
-    const next = Math.max(120, Math.min(320, Math.ceil(height)));
-    this.coach.setBounds({
-      ...bounds,
-      height: next,
-      y: workArea.y + workArea.height - next - 22,
-    });
+    this.coachHeight = Math.max(120, Math.min(320, Math.ceil(height)));
+    const display = screen.getDisplayMatching(this.coach.getBounds());
+    this.coach.setBounds(coachPlace(display, this.coachHeight));
     if (mac) this.coach.invalidateShadow();
   }
   endCoach() {

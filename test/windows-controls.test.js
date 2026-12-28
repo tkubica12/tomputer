@@ -2,6 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter, once } = require("node:events");
 const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { PassThrough } = require("node:stream");
 const { spawn, spawnSync } = require("node:child_process");
 const {
@@ -66,11 +68,13 @@ test("Windows returns only visible control metadata and filters sensitive labels
   assert.deepEqual(args, []);
   assert.deepEqual(Object.keys(options.env).sort(), ["SystemRoot", "WINDIR"]);
   assert.deepEqual(child.lines, [JSON.stringify({ self: process.pid })]);
+  const entry = { ...control, id: "c".repeat(64), role: "listitem" };
   child.send({
     window,
     title: "Window title",
     controls: [
       { ...control, value: "private", help: "unneeded" },
+      { ...entry, selected: true },
       { ...control, role: "edit" },
       { ...control, name: "Password" },
       { ...control, name: "token: 123456" },
@@ -82,7 +86,7 @@ test("Windows returns only visible control metadata and filters sensitive labels
     ],
   });
   child.close();
-  assert.deepEqual(await result, snapshot);
+  assert.deepEqual(await result, { window, controls: [control, entry] });
 });
 
 test("Windows compares the entire control before acknowledging a press", async () => {
@@ -171,7 +175,9 @@ test("Windows rejects stale, missing and ambiguous hits before invoking", async 
     const result = child.adapter.press(target);
     child.send(response);
     child.close();
-    assert.equal(await result, false);
+    // Only in the same window can the button be looked for again.
+    const gone = response.window === window;
+    assert.equal(await result, gone ? "changed" : false);
     assert.equal(child.lines.length, 1);
   }
 });
@@ -206,6 +212,7 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
     "radio",
     "switch",
     "checkbox",
+    "listitem",
     "edit",
   ]) {
     const child = bridge();
@@ -231,13 +238,74 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
   }
 });
 
+// Windows answers a press only once the button's own code is done. A button that
+// opens a dialog keeps it waiting for as long as the dialog is open.
+test("a Windows button that opens a dialog counts as pressed without an answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const start = async () => {
+    const child = bridge();
+    const result = child.adapter.press(target);
+    child.send(snapshot);
+    await new Promise(setImmediate);
+    assert.deepEqual(child.lines.slice(1), ["invoke"]);
+    return { child, result };
+  };
+  const open = await start();
+  open.child.send("pressing");
+  await new Promise(setImmediate);
+  let answer;
+  open.result.then((value) => (answer = value));
+  t.mock.timers.tick(399);
+  await new Promise(setImmediate);
+  assert.equal(answer, undefined);
+  t.mock.timers.tick(1);
+  assert.equal(await open.result, "sent");
+  // The app may still be about to take it, so the helper stays, but not forever.
+  assert.equal(open.child.killed, undefined);
+  t.mock.timers.tick(5000);
+  assert.equal(open.child.killed, true);
+  assert.deepEqual(open.child.lines.slice(1), ["invoke"]);
+
+  // An answer in time counts, also if both come at once.
+  for (const [reply, code, expected] of [
+    ["true", 0, true],
+    ["false", 0, false],
+    ["true", 1, false],
+    ['"pressing"', 0, false],
+  ]) {
+    const { child, result } = await start();
+    child.stdout.write(`"pressing"\r\n${reply}\r\n`);
+    await new Promise(setImmediate);
+    child.close(code);
+    assert.equal(await result, expected);
+  }
+  // The app got it just before the time was up.
+  const last = await start();
+  t.mock.timers.tick(1800);
+  last.child.send("pressing");
+  await new Promise(setImmediate);
+  t.mock.timers.tick(50);
+  assert.equal(await last.result, "sent");
+  // Stop ends it at once.
+  const controller = new AbortController();
+  const child = bridge();
+  const stopped = child.adapter.press({ ...target, signal: controller.signal });
+  child.send(snapshot);
+  await new Promise(setImmediate);
+  child.send("pressing");
+  await new Promise(setImmediate);
+  controller.abort();
+  assert.equal(await stopped, false);
+  assert.equal(child.killed, true);
+});
+
 test("a matching Windows button without InvokePattern needs a pointer, never an invoke", async () => {
   const reply = { ...snapshot, pointerOnly: true };
   for (const [view, expected] of [
     [reply, "pointer"],
     [{ ...reply, window: "f".repeat(64) }, false],
-    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, false],
-    [{ ...reply, controls: [] }, false],
+    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, "changed"],
+    [{ ...reply, controls: [] }, "changed"],
     [{ ...reply, pointerOnly: "true" }, false],
   ]) {
     const child = bridge();
@@ -380,6 +448,22 @@ test("reading Windows buttons starts one ready-made program", () => {
   assert.doesNotMatch(String(code), /powershell|Add-Type|csc\.exe/i);
 });
 
+// Windows and antivirus programs show these details when they ask about a file.
+test(
+  "the Windows helper says who made it, like Opensky.exe",
+  { skip: process.platform !== "win32" },
+  () => {
+    const details = fs.readFileSync(helper).toString("utf16le");
+    const { author, productName } = require("../package.json");
+    for (const [name, value] of [
+      ["CompanyName", author],
+      ["ProductName", productName],
+      ["LegalCopyright", "Copyright © 2026 " + author],
+    ])
+      assert.match(details, new RegExp(`${name}\\0+${value}\\0`), name);
+  },
+);
+
 // The real program, but it never gets to look at a window.
 test(
   "the Windows helper says it's ready and refuses an unknown caller",
@@ -397,6 +481,72 @@ test(
     assert.deepEqual(ask('{"self":0,"at":{"x":1,"y":1}}\n'), [1, '"ready"']);
     assert.deepEqual(ask("not a request\n"), [1, ""]);
     assert.deepEqual(ask(""), [0, ""]);
+  },
+);
+
+// Only its small parts that need no window, called from another program.
+test(
+  "the Windows helper refuses impossible places",
+  { skip: process.platform !== "win32" },
+  (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-helper-"));
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const at = (name) => path.join(folder, name);
+    fs.copyFileSync(helper, at("opensky-controls.exe"));
+    fs.writeFileSync(
+      at("check.cs"),
+      // Also where Windows writes a comma in numbers, as in Brazil or Germany.
+      `using System;
+using System.Globalization;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+static class Check {
+  static void Main() {
+    Thread.CurrentThread.CurrentCulture = new CultureInfo("pt-BR", false);
+    Console.WriteLine(0.5.ToString());
+    foreach (var box in new[] {
+      new Rect(-279.5, 50, 101, 37), Rect.Empty, new Rect(0, 0, 0.5, 9),
+      new Rect(double.NaN, 0, 9, 9), new Rect(0, 0, 9, double.NaN),
+      new Rect(double.NegativeInfinity, 0, 9, 9), new Rect(0, 1e15, 9, 9)
+    }) {
+      Console.WriteLine(new JavaScriptSerializer().Serialize(Place.From(box)));
+    }
+  }
+}`,
+    );
+    const net = path.join(
+      process.env.SystemRoot,
+      "Microsoft.NET/Framework64/v4.0.30319",
+    );
+    const built = spawnSync(
+      path.join(net, "csc.exe"),
+      [
+        "/nologo",
+        "/out:" + at("check.exe"),
+        "/reference:" + at("opensky-controls.exe"),
+        "/reference:" + path.join(net, "WPF/WindowsBase.dll"),
+        "/reference:" + path.join(net, "System.Web.Extensions.dll"),
+        at("check.cs"),
+      ],
+      { encoding: "utf8", windowsHide: true },
+    );
+    assert.equal(built.status, 0, built.stdout);
+    const { stdout } = spawnSync(at("check.exe"), [], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    const [half, place, ...others] = stdout.trim().split(/\r?\n/);
+    assert.equal(half, "0,5");
+    assert.deepEqual(JSON.parse(place), {
+      id: null,
+      x: -279.5,
+      y: 50,
+      width: 101,
+      height: 37,
+    });
+    assert.deepEqual(others, Array(6).fill("null"));
   },
 );
 
@@ -756,6 +906,25 @@ test(
   },
 );
 
+// On a slow computer the first look at an app took longer than an answer may,
+// because Windows only then loaded what reads apps.
+test(
+  "Windows has loaded what reads apps once the real helper is ready",
+  { skip: process.platform !== "win32", timeout: 30000 },
+  async (t) => {
+    let child;
+    const adapter = createKeys((...args) => (child = spawn(...args)));
+    t.after(() => adapter.dispose());
+    assert.equal(await adapter.warm(), true);
+    const { stdout } = spawnSync(
+      "tasklist",
+      ["/m", "UIAutomationCore.dll", "/fi", "PID eq " + child.pid, "/nh"],
+      { encoding: "utf8", timeout: 15_000 },
+    );
+    assert.match(stdout, new RegExp("\\b" + child.pid + "\\b"));
+  },
+);
+
 test(
   "Windows Stop releases the real keyboard helper during and after warmup",
   { skip: process.platform !== "win32", timeout: 30000 },
@@ -770,10 +939,15 @@ test(
     const access = new Access(null, undefined, new Access(adapter));
     for (const ready of [false, true]) {
       // Warming the reader never asks about an actual desktop window.
-      access.warm();
+      // Wait for the helper's own answer, not the next stdout chunk: the
+      // reply can already have arrived before this test starts listening.
+      const warming = access.warm();
       const child = children.at(-1);
+      // The helper unrefs itself so it cannot keep Opensky alive. After it
+      // has answered, that can empty the event loop before Stop's close.
+      child.ref();
       const closed = once(child, "close");
-      if (ready) await once(child.stdout, "data");
+      if (ready) assert.equal(await warming, true);
       access.close({ keepWarm: true });
       assert.equal(child.killed, false);
       access.close();

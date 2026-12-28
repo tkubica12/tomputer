@@ -8,7 +8,7 @@ When I say “scroll down”, my computer already knows which window has focus. 
 
 ## Choose a setup
 
-[Opensky 0.9.11](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
+[Opensky 0.9.19](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
 
 <p align="center">
   <img src="screenshots/setup-ai.png" width="60%" alt="Choose your AI: ChatGPT, this computer, an API key or your own server">
@@ -91,10 +91,13 @@ Both medians fall in my **200–300 ms** target range for a familiar voice short
 
 ## How well it hears
 
-On a Mac, [this test](../scripts/check-voice.js) streams 16 spoken requests in two macOS voices through the voice pipeline and the packaged speech server, at the speed of a microphone. It adds room noise to the audio and plays noises while a request is under way. Nothing is recorded or sent. Pass the folder with the speech server, such as the one in an installed app.
+See the [English voice benchmark](voice-recognition.md#results-on-apple-silicon) for the current model comparison, exact commands, critical details and human recordings. The earlier streaming tests below include the time it takes to decide you’ve stopped talking.
+
+On a Mac, [this test](../scripts/check-voice.js) streams 16 spoken requests in two macOS voices through the voice pipeline and the packaged speech server, at the speed of a microphone. It adds room noise to the audio and plays noises while a request is under way. Nothing is recorded or sent. Use the helper built for this checkout. Each request now has its own repeatable noise samples. Compare the audio hashes before comparing builds.
 
 ```sh
-npm run test:voice -- /Applications/Opensky.app/Contents/Resources/whisper
+npm run whisper
+npm run test:voice
 ```
 
 | Room | 0.9.9, requests that ended | 0.9.10, requests that ended | 0.9.10, every word right | From the end of speech |
@@ -105,6 +108,53 @@ npm run test:voice -- /Applications/Opensky.app/Contents/Resources/whisper
 | Hum | 0 of 32 | 32 of 32 | 25 | 0.72 s |
 
 While Opensky worked on a request, 12 of 15 doors, coughs and similar noises stopped it in 0.9.9. In 0.9.10, 1 or 2 of 15 do, when Whisper hears a word in one. All 32 spoken corrections still interrupted. These are synthetic voices and noises on one Mac, measured on 22 December 2026. The Mac was busy with other work during the last run. A wrong word doesn’t always matter, because the AI is told that words can be misheard.
+
+### Which language you speak
+
+On **Automatic**, the small speech model has to find out the language first. For a short request it often gets that wrong: it took “Abre Chrome” for Polish and “Baja un poco” for Korean. Since 0.9.13, Opensky expects the languages your computer is set to, and gives the model common computer words in five languages.
+
+I had 40 macOS voices say four built-in examples each, or up to nine in English, once in a quiet room and once with a fan. The table shows how many letters were wrong in the text, on a computer set to that language.
+
+| Language | 0.9.12 | 0.9.13 |
+| --- | ---: | ---: |
+| Spanish | 22% | 14% |
+| Portuguese | 32% | 22% |
+| German | 48% | 34% |
+| Hungarian | 50% | 22% |
+| Japanese | 16% | 7% |
+| Korean | 67% | 37% |
+| Hindi | 100% | 46% |
+| All 26 languages without English | 42% | 32% |
+| English | 11% | 8% |
+
+French, Arabic and Turkish got 2 to 4 points worse, and Bengali stayed unusable. On an English computer the other languages came to 41%. English requests with a fan in five accents had 12% wrong words instead of 18%, and 6% instead of 8% in a quiet room. English took no longer than before. Another language takes one more reading when you switch to it.
+
+These are synthetic voices on one Mac on 24 December 2026.
+
+The version after 0.9.18 changes three things. English counts for three times as much as other foreign languages on every computer, because an accent can make it sound like Hindi or Malay. French and Chinese get common computer words too. The Chinese ones also tell the model which characters you read. Without them it wrote traditional characters for everyone.
+
+| Wrong letters | 0.9.18 | Now |
+| --- | ---: | ---: |
+| English from India, Britain and Australia | 13% | 9% |
+| French | 15% | 12% |
+| Chinese, simplified characters | 55% | 8% |
+| Chinese, traditional characters | 16% | 8% |
+
+Arabic, Hindi, Japanese and Korean stayed the same. On a computer that is only set to English, Hindi got worse, from 30% to 37% with the only voice I have. Adding Hindi to the computer’s languages or choosing it in Settings avoids that.
+
+**A cough isn’t a request.** With common words as a hint, the model finds words in noise, most often in Japanese. I played 40 doors, coughs, keyboards and cutlery sounds with a language chosen in Settings, and counted how many became words.
+
+| Noises that became words, of 40 | 0.9.18 | Now |
+| --- | ---: | ---: |
+| Japanese | 29 | 0 |
+| French | 32 | 0 |
+| Arabic | 25 | 5 |
+| Hindi | 19 | 0 |
+| Korean | 14 | 0 |
+
+A voice repeats itself 80 to 400 times a second, and a door doesn’t. If a sound has no voice in it, Opensky reads it again without the hint, in these languages and in Chinese. It counts only if there are words then too, and they’re similar. Whispered requests still get through. I tested that with 65 of them, made from the same voices, and only lost some that 0.9.18 turned into nonsense.
+
+I measured this on the same Mac on 28 December 2026, also with synthetic voices and made-up noises. If Opensky often mishears you, choose your language under **Settings → Voice → Language**.
 
 ## Run the test
 

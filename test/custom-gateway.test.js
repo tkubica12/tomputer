@@ -108,7 +108,8 @@ test("a custom environment key only works with its matching API root", () => {
   assert.equal(key(config, env), "only-for-team");
   assert.equal(credentials(config, env).custom.env, "OPENSKY_CUSTOM_API_KEY");
   assert(!JSON.stringify(credentials(config, env)).includes("only-for-team"));
-  assert.throws(() => save(config, { key: "override" }, env), /environment/);
+  // Entering a key for this address is a choice too.
+  assert.equal(key(save(config, { key: "override" }, env), env), "override");
   for (const baseUrl of [root + "/other", "https://another.example.com/v1"]) {
     const other = save(config, { baseUrl }, env);
     assert.equal(key(other, env), "");
@@ -219,4 +220,156 @@ test("a local gateway gets the transcript, tools and updated image, and cannot r
   assert.ok(events.at(-1).error);
   assert.equal(requests.length, 3);
   assert.equal(requests.at(-1).path, "/redirect/chat/completions");
+});
+
+const chat = (message) => Response.json({ choices: [{ message }] });
+const desktop = (id, steps) =>
+  chat({
+    tool_calls: [
+      {
+        id,
+        function: { name: "desktop", arguments: JSON.stringify({ steps }) },
+      },
+    ],
+  });
+const gateway = (request, callbacks) =>
+  new CustomGateway(
+    "",
+    {
+      baseUrl: root,
+      model: "vision/model",
+      preferences: "",
+      arm() {},
+      cancel() {},
+      status() {},
+      frame: async () => "frame",
+      act: assert.fail,
+      done: assert.fail,
+      error: assert.fail,
+      ...callbacks,
+    },
+    request,
+  );
+const press = { action: "click", x: 30, y: 300 };
+const open = { ...press, action: "double_click", effect: "none" };
+
+test("your own server can correct a plan once on the original screen", async () => {
+  for (const [invalid, hint] of [
+    [
+      [{ action: "open", text: "YouTube", effect: "none" }],
+      /Unsupported app\. Use open only for listed.*For a website, open browser/,
+    ],
+    [[press], /every step an effect/],
+    // The valid first step must not run on its own.
+    [[open, { action: "open", effect: "none" }], /Invalid text\. open, type/],
+    [[{ ...open, x: 4000 }], /Invalid position\. Give x and y from 0 to 1000/],
+    [[{ action: "left_click", effect: "none" }], /only the actions/],
+    [[], /last call\. Do not repeat.*1 to 8/],
+  ]) {
+    const requests = [],
+      actions = [],
+      answers = [];
+    let frames = 0,
+      arms = 0;
+    await gateway(
+      async (_, init) => {
+        requests.push(JSON.parse(init.body).messages.at(-1).content);
+        if (requests.length === 1) return desktop("bad", invalid);
+        if (requests.length === 2) return desktop("fixed", [open]);
+        return chat({ content: "YouTube is open." });
+      },
+      {
+        arm: () => ++arms,
+        frame: async () => "frame-" + ++frames,
+        bind: (frame) => (steps) => void actions.push({ frame, steps }),
+        done: (answer) => answers.push(answer),
+      },
+    ).ask("Open a YouTube");
+    assert.deepEqual(actions, [{ frame: "frame-1", steps: [open] }]);
+    assert.deepEqual(answers, ["YouTube is open."]);
+    assert.equal(arms, 2);
+    assert.deepEqual(requests[1].slice(0, -1), requests[0]);
+    assert.match(requests[1].at(-1).text, /^Nothing ran in your last call\./);
+    assert.match(requests[1].at(-1).text, hint);
+    assert.equal(requests[2].at(-1).image_url.url, "frame-2");
+  }
+});
+
+test("your own server gets no second correction, and none for a control it can’t name", async () => {
+  const app = { action: "open", text: "YouTube", effect: "none" };
+  for (const [steps, id, expected, count] of [
+    [[app], "new", /Unsupported app/, 2],
+    [[app], "first", /Duplicate tool request/, 2],
+    [
+      [{ action: "click_control", ref: "c1", effect: "none" }],
+      "new",
+      /Unsupported action/,
+      1,
+    ],
+  ]) {
+    const errors = [];
+    let calls = 0;
+    await gateway(async () => desktop(calls++ ? id : "first", steps), {
+      error: (message) => errors.push(message),
+    }).ask("Open a YouTube");
+    assert.equal(calls, count);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], expected);
+  }
+});
+
+test("your own server that repeats an ID is named as the cause in every language", async () => {
+  const { tables, translate } = require("../app/i18n");
+  const { trouble } = require("../app/trouble");
+  const errors = [],
+    actions = [];
+  // The second step is another one. Only its ID is the same.
+  await gateway(
+    async () =>
+      desktop("same", [
+        { action: "scroll", dy: 100 + actions.length, effect: "none" },
+      ]),
+    {
+      error: (message) => errors.push(message),
+      act: async (steps) => void actions.push(steps),
+    },
+  ).ask("Scroll down");
+  assert.equal(actions.length, 1);
+  assert.equal(errors.length, 1);
+  const shown = ["en", ...Object.keys(tables)].map((locale) => {
+    const tr = (text, values) => translate(locale, text, values);
+    const page = trouble(errors[0], { connection: "custom", tr });
+    assert.match(page.text, /ID/);
+    assert.doesNotMatch(page.title + page.text, /Duplicate|Paused/);
+    assert.equal(page.left.act, "setup:ai");
+    return page.text;
+  });
+  assert.match(shown[0], /same ID for two tool calls.*Check your server/);
+  assert.equal(new Set(shown).size, shown.length);
+});
+
+test("Stop or a changed target discards your own server’s correction", async () => {
+  for (const stop of [true, false]) {
+    let calls = 0;
+    const errors = [];
+    const bot = gateway(
+      async () => {
+        if (++calls === 1) return desktop("bad", [press]);
+        if (stop) bot.interrupt();
+        return desktop("late", [open]);
+      },
+      {
+        bind: () => () => {
+          throw Error("Paused · The target changed. Ask again.");
+        },
+        error: (message) => errors.push(message),
+      },
+    );
+    await bot.ask("Open a YouTube");
+    assert.equal(calls, 2);
+    assert.deepEqual(
+      errors,
+      stop ? [] : ["Paused · The target changed. Ask again."],
+    );
+  }
 });

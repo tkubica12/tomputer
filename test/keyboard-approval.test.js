@@ -70,6 +70,10 @@ function desktop(platform, client, extra = {}, wait = async () => {}, app) {
       },
     },
     "./native": driver,
+    // Never raise a real window.
+    "./controls/forward-mac": {
+      bringForward: async (point) => state.onForward?.(point) ?? false,
+    },
     "./controls/window-mac": {
       windows: () =>
         "windows" in state ? state.windows : [{ frame: state.foreground }],
@@ -279,10 +283,9 @@ function hyprland() {
   });
   win.on("focus", desk.barFocused);
   const visibility = desk.remap(win);
-  const remap = async (review = false) => {
+  const remap = async () => {
     assert.equal(visibility.park(), true);
-    if (review) visibility.review(true);
-    else visibility.restore();
+    visibility.restore();
     await turn();
   };
   const down = () => desk.act([{ action: "press", text: "down" }], true);
@@ -293,7 +296,7 @@ test("Hyprland waits for both a successful release and blur in either order", as
   for (const blurFirst of [false, true]) {
     const { desk, releases, blur, remap, down } = hyprland();
     await down();
-    await remap(blurFirst);
+    await remap();
     assert.equal(releases.length, 1);
     const pending = down();
     if (blurFirst) blur();
@@ -1197,6 +1200,35 @@ for (const platform of ["win32", "darwin"])
     // The last move hands the mouse back. It isn't left on the target.
     assert.notDeepEqual(desk.moves.at(-1), [700, 300]);
   });
+test("darwin brings a window forward first, then clicks once", async () => {
+  const desk = desktop("darwin");
+  const seen = [];
+  let held = 3;
+  desk.driver.pressing = () => held > 0 && held--;
+  desk.onForward = ({ x, y }) => {
+    seen.push([x, y, held, desk.clicks.length]);
+    return true;
+  };
+  await desk.act([click]);
+  // Not while a mouse button is down, and not after the click.
+  assert.deepEqual(seen, [[500, 500, 0, 0]]);
+  assert.deepEqual(desk.clicks, [[500, 500]]);
+  // Something else came up with it, or its picture changed.
+  const over = desktop("darwin");
+  over.onForward = () => {
+    throw Error("Paused · The target changed. Ask again.");
+  };
+  await assert.rejects(over.act([click]), /target changed/);
+  const redrawn = desktop("darwin");
+  redrawn.onForward = () => !!(redrawn.frame += 1);
+  await assert.rejects(redrawn.act([click]), /target changed/);
+  assert.deepEqual([over.clicks, redrawn.clicks], [[], []]);
+  // Windows gives the first click to the app as well.
+  const windows = desktop("win32");
+  windows.onForward = assert.fail;
+  await windows.act([click]);
+  assert.deepEqual(windows.clicks, [[500, 500]]);
+});
 test("typing by hand, or a click into another window, still stops it", async () => {
   for (const platform of ["win32", "darwin"]) {
     const typing = desktop(platform);
@@ -1588,4 +1620,17 @@ test("Stop during a slow X11 lookup discards its screen selection", async () => 
   assert.equal(desk.shared(), 1);
   await desk.place();
   assert.equal(desk.shared(), 2);
+});
+
+test("Enter in a Mac program without an ID is asked about, since it could be a terminal", async () => {
+  for (const [id, asked] of [
+    ["", ["press"]],
+    ["com.apple.TextEdit", []],
+  ]) {
+    const desk = desktop("darwin");
+    desk.config.reviewMode = "sensitive";
+    desk.app = { id, name: "Editor", pid: 7 };
+    await desk.act([{ ...press, effect: "none" }]);
+    assert.deepEqual(desk.approvals, asked);
+  }
 });

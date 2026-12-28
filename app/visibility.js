@@ -97,6 +97,29 @@ function remap(win, driver) {
   return attempt;
 }
 
+// macOS can keep a window in its pictures long after it hid, until something is
+// drawn again. An empty window over the screen is enough, even for a moment.
+class Redraw {
+  constructor(win, cover) {
+    Object.assign(this, { win, cover });
+  }
+  soon(ms) {
+    setTimeout(() => {
+      // Whatever it shows was drawn after that window hid, or is on its way.
+      if (this.win.isDestroyed() || this.win.isVisible()) return;
+      this.cover();
+      this.win.showInactive();
+      this.timer = setTimeout(() => {
+        if (!this.win.isDestroyed()) this.win.hide();
+      }, 20);
+    }, ms);
+  }
+  // Something else needs the window now.
+  leave() {
+    clearTimeout(this.timer);
+  }
+}
+
 // Only restore a window we parked ourselves. User-initiated hides take priority.
 class Visibility {
   // `leaving` hears about it right before the bar hides, and whether the bar
@@ -105,11 +128,13 @@ class Visibility {
     this.win = win;
     if (driver?.hypr) this.hypr = driver;
     this.leaving = leaving;
-    this.shown = -Infinity;
+    this.shown = this.left = -Infinity;
   }
   hide() {
-    if (this.win.isVisible())
-      this.leaving(performance.now() - this.shown > 150);
+    if (this.win.isVisible()) {
+      this.left = performance.now();
+      this.leaving(this.left - this.shown > 150);
+    }
     this.win.hide();
   }
   show() {
@@ -171,11 +196,13 @@ class Visibility {
     return true;
   }
   // Temporarily reveal a bar we hid for capture. Hide it again before
-  // rechecking the target, unless the user has taken focus.
+  // rechecking the target, unless the user has taken focus. On Hyprland it
+  // takes a moment and would land on the question, which has its own Stop.
   review(visible) {
     if (!this.parked || this.win.isDestroyed()) return;
-    if (visible) this.reveal();
-    else if (this.handoff?.hidden) this.cancelFocus();
+    if (visible) {
+      if (!this.hypr) this.show();
+    } else if (this.handoff?.hidden) this.cancelFocus();
     else if (!this.win.isFocused()) this.hide();
   }
   restore(recover = true) {
@@ -196,42 +223,6 @@ function coverage(window, { bounds }) {
   const across = part(window.x, window.width, bounds.x, bounds.width),
     down = part(window.y, window.height, bounds.y, bounds.height);
   return across && down && [across[0], down[0], across[1], down[1]];
-}
-
-// The pointer lives in a display-sized window. Keep it out of Mac AX hit
-// tests until the last scan finishes, respecting any intervening clear.
-class MarkVisibility {
-  constructor(window) {
-    this.window = window;
-    this.reading = 0;
-    this.deferred = false;
-  }
-  show() {
-    if (this.reading) this.deferred = true;
-    else this.window().showInactive();
-  }
-  hide() {
-    this.deferred = false;
-    this.window().hide();
-  }
-  async behind(read) {
-    this.reading++;
-    try {
-      const win = this.window();
-      if (win && !win.isDestroyed() && win.isVisible()) {
-        this.deferred = true;
-        win.hide();
-      }
-      return await read();
-    } finally {
-      this.reading--;
-      if (!this.reading && this.deferred) {
-        this.deferred = false;
-        const win = this.window();
-        if (win && !win.isDestroyed()) win.showInactive();
-      }
-    }
-  }
 }
 
 // On every desktop and over full-screen apps. By default this also turns a Mac
@@ -301,8 +292,8 @@ function mail(page) {
     waiting ? void waiting.push(message) : page.send(...message);
 }
 module.exports = {
+  Redraw,
   Visibility,
-  MarkVisibility,
   coverage,
   everywhere,
   letGo,

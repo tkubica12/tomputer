@@ -10,7 +10,13 @@ const { execFileSync, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
-const { app, BrowserWindow, nativeImage, screen } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  nativeImage,
+  screen,
+  systemPreferences,
+} = require("electron");
 
 const profile = process.argv[2];
 const mac = process.platform === "darwin";
@@ -19,6 +25,8 @@ const linux = process.platform === "linux";
 app.setPath("userData", path.join(profile, "opensky"));
 fs.mkdirSync(app.getPath("userData"), { recursive: true });
 app.getPreferredSystemLanguages = () => ["en-US"];
+// The switch for the real microphone is off on a hosted Windows machine.
+if (windows) systemPreferences.getMediaAccessStatus = () => "granted";
 env.OPENSKY_CUSTOM_API_KEY = "synthetic";
 env.OPENSKY_CUSTOM_BASE_URL = "https://gateway.example.com/v1/";
 env.OPENSKY_WHISPER_PORT = "8178";
@@ -105,9 +113,14 @@ require("../app/main");
 const driver = linux ? null : require("../app/native");
 const xdotool = (...args) =>
   execFileSync("xdotool", args.map(String), { encoding: "utf8" }).trim();
+const pixels = ({ x, y }) => {
+  const { scaleFactor } = screen.getPrimaryDisplay();
+  return [x, y].map((value) => Math.round(value * scaleFactor));
+};
 const person = {
   move(point) {
-    if (linux) return xdotool("mousemove", point.x, point.y);
+    // X11 has its own pixels, whatever the scale is.
+    if (linux) return xdotool("mousemove", ...pixels(point));
     driver.move(windows ? screen.dipToScreenPoint(point) : point);
   },
   async click(point) {
@@ -376,14 +389,12 @@ async function verify() {
   if (linux)
     await scenario("pressing a key right after such a click", {}, async () => {
       await listen();
+      tell("clicked");
       await thinking();
       const first = asked;
-      const there = `x:${editor.x} y:${editor.y} `;
-      await until(
-        () => xdotool("getmouselocation").startsWith(there),
-        "Opensky's click",
-      );
-      await wait(150);
+      await until(() => answer?.clicked, "Opensky's click");
+      answer = undefined;
+      await wait(80);
       xdotool("key", "Tab");
       await until(() => ended.length, "an end", 20000);
       assert(asked - first > 1, "It typed without looking again");
@@ -446,6 +457,22 @@ async function verify() {
       await person.click(middle());
     },
   );
+  // The bar has the keyboard now, so one key is enough to go on.
+  await scenario("carrying on with Enter after that", {}, async () => {
+    thinks = 2500;
+    await listen();
+    await thinking();
+    await until(() => bar.isVisible(), "the bar with Stop");
+    await wait(300);
+    await person.click(middle());
+    await until(() => ended.length, "the pause");
+    assert.equal(ended.pop().kind, "paused");
+    thinks = 900;
+    await wait(500);
+    log("presses Enter");
+    if (linux) xdotool("key", "Return");
+    else driver.press("enter");
+  });
   // What the AI saw changes once while it's thinking, and nobody did that.
   const tint = async () => {
     thinks = 1200;
@@ -465,9 +492,9 @@ async function verify() {
       effect: "none",
     },
   ];
-  const count = async () => {
+  const count = async (what = "button") => {
     answer = undefined;
-    tell("where");
+    tell("where " + what);
     return until(() => answer, "the button");
   };
   steps = clickAt(await count(), main);
@@ -475,6 +502,18 @@ async function verify() {
     "a button that changes once during the work",
     { text: "", count: 1 },
     tint,
+  );
+  // The first click in a window that isn't in use only brings it forward on a
+  // Mac. The app doesn't name this button, so it takes the mouse.
+  steps = clickAt(await count("canvas"), main);
+  delete steps[0].text;
+  await scenario(
+    "a picture of a button in a window behind",
+    { text: "", count: 1 },
+    async () => {
+      await listen(other);
+      await speak();
+    },
   );
   // Where nothing ever stands still, no picture is like the one before.
   for (const [kind, name] of [
@@ -518,7 +557,8 @@ async function verify() {
         await listen();
         await thinking();
         const first = asked;
-        const there = `x:${editor.x} y:${editor.y} `;
+        const [x, y] = pixels(editor);
+        const there = `x:${x} y:${y} `;
         await until(
           () => xdotool("getmouselocation").startsWith(there),
           "Opensky's click",

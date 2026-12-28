@@ -1,5 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { linux, chord } = require("../app/linux");
 const hypr = {
   HYPRLAND_INSTANCE_SIGNATURE: "test",
@@ -15,6 +19,12 @@ test("only a native X11 session uses the XRandR screen ID conversion", () => {
     {},
   ])
     assert.ok(!linux(other).x11);
+});
+test("other Wayland desktops, such as Plasma, are known as not supported", () => {
+  const plasma = { DISPLAY: ":1", WAYLAND_DISPLAY: "wayland-0" };
+  assert.equal(linux(plasma).unsupported, true);
+  for (const env of [hypr, { DISPLAY: ":1", XDG_SESSION_TYPE: "x11" }])
+    assert.equal(linux(env).unsupported, false);
 });
 test("X11 reads the actual keyboard focus and rejects ambiguous window IDs", async () => {
   const controller = new AbortController();
@@ -170,9 +180,18 @@ test("Hyprland returns the keyboard to one window and leaves the mouse where it 
   // Only Opensky's own windows, never one that a browser gave this title.
   for (const [command, script] of [steady, quiet]) {
     assert.equal(command, "eval");
-    assert.match(script, /title = "\^Opensky\$", xwayland = true/);
+    assert.match(script, /match = \{ title = title, xwayland = true \}/);
     assert.equal(script.match(/match =/g).length, 1);
+    const titles = [...script.matchAll(/rule\("[a-z-]+", ("[^"]*")/g)];
+    assert.deepEqual(
+      titles.map(([, title]) => title),
+      ['"^Opensky( Overlay)?$"', '"^Opensky$"', '"^Opensky$"'],
+    );
   }
+  // They draw their own round edge. The desktop's would be a box around it, and
+  // its blur would cover the whole screen while a mark is on it.
+  for (const look of ["border_size = 0", "no_shadow = true", "no_blur = true"])
+    assert(steady[1].includes(look), look);
   assert.match(quiet[1], /set_enabled\(true\)[^]+set_enabled\(false\)/);
   assert.doesNotMatch(steady[1], /set_enabled/);
 
@@ -322,7 +341,7 @@ test("X11 keeps approval modifiers out of clicks and wheel events", async () => 
   await driver.scroll(0);
   assert.deepEqual(calls, [
     ["click", "--clearmodifiers", "--repeat", "2", "1"],
-    ["click", "--clearmodifiers", "--repeat", "1", "3"],
+    ["click", "--clearmodifiers", "--repeat", "1", "--delay", "12", "3"],
     ["click", "--clearmodifiers", "--repeat", "3", "--delay", "12", "4"],
     ["click", "--clearmodifiers", "--repeat", "1", "--delay", "12", "5"],
   ]);
@@ -396,3 +415,156 @@ test("Hyprland rechecks the native target after a slow final guard", async () =>
   );
   assert.deepEqual(sent, []);
 });
+// Put harmless stand-ins on an otherwise empty PATH and in empty folders for
+// Flatpak, so no real app opens.
+async function opened(t, name, installed, env, mode = 0o755) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-apps-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const bin of installed) {
+    const file = path.join(dir, bin);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `#!/bin/sh\necho ${bin} >> "${dir}/log"\n`, {
+      mode,
+    });
+  }
+  const own = {
+    PATH: dir,
+    FLATPAK_SYSTEM_DIR: path.join(dir, "system"),
+    FLATPAK_USER_DIR: path.join(dir, "user"),
+  };
+  const before = Object.keys(own).map((key) => [key, process.env[key]]);
+  Object.assign(process.env, own);
+  try {
+    await linux(env).launch(name);
+  } finally {
+    for (const [key, value] of before)
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  }
+  const log = path.join(dir, "log");
+  for (let i = 0; i < 100 && !fs.existsSync(log); i++) await delay(20);
+  await delay(50);
+  return fs.readFileSync(log, "utf8").trim().split("\n");
+}
+const posix = { skip: process.platform === "win32" };
+const x11 = { DISPLAY: ":1", XDG_SESSION_TYPE: "x11" };
+test(
+  "Linux opens the Chrome or Chromium that is installed, once",
+  posix,
+  async (t) => {
+    for (const [installed, expected] of [
+      [["google-chrome-stable", "google-chrome"], "google-chrome-stable"],
+      [["google-chrome"], "google-chrome"],
+      [["chromium"], "chromium"],
+      [["chromium-browser"], "chromium-browser"],
+      [["chromium", "google-chrome-stable"], "google-chrome-stable"],
+    ])
+      for (const env of [x11, hypr])
+        assert.deepEqual(await opened(t, "chrome", installed, env), [expected]);
+  },
+);
+test(
+  "Linux never opens another app when Chrome is missing or can't start",
+  posix,
+  async (t) => {
+    await assert.rejects(opened(t, "chrome", ["firefox"], x11), {
+      message: "Could not open google-chrome-stable. Is it installed?",
+    });
+    // A program that exists but fails isn't a reason to start a different one.
+    await assert.rejects(
+      opened(t, "chrome", ["google-chrome-stable"], x11, 0o644),
+      { message: "Could not open google-chrome-stable. Is it installed?" },
+    );
+  },
+);
+test("Linux opens the settings of the desktop in use", posix, async (t) => {
+  const all = [
+    "gnome-control-center",
+    "systemsettings",
+    "cinnamon-settings",
+    "xfce4-settings-manager",
+    "mate-control-center",
+    "omarchy-menu",
+  ];
+  for (const [desktop, expected] of [
+    ["ubuntu:GNOME", "gnome-control-center"],
+    ["KDE", "systemsettings"],
+    ["X-Cinnamon", "cinnamon-settings"],
+    ["XFCE", "xfce4-settings-manager"],
+    ["MATE", "mate-control-center"],
+    [undefined, "gnome-control-center"],
+    ["constructor", "gnome-control-center"],
+  ])
+    assert.deepEqual(
+      await opened(t, "settings", all, {
+        ...x11,
+        XDG_CURRENT_DESKTOP: desktop,
+      }),
+      [expected],
+    );
+  assert.deepEqual(await opened(t, "settings", all, hypr), ["omarchy-menu"]);
+});
+test(
+  "Linux opens the calculator and editor that the desktop comes with",
+  posix,
+  async (t) => {
+    const on = (desktop) => ({ ...x11, XDG_CURRENT_DESKTOP: desktop });
+    const all = ["gnome-calculator", "mate-calc", "kcalc"];
+    const editors = ["gnome-text-editor", "xed", "mousepad", "pluma", "kwrite"];
+    for (const [desktop, calculator, editor] of [
+      ["ubuntu:GNOME", "gnome-calculator", "gnome-text-editor"],
+      ["KDE", "kcalc", "kwrite"],
+      ["X-Cinnamon", "gnome-calculator", "xed"],
+      ["XFCE", "gnome-calculator", "mousepad"],
+      ["MATE", "mate-calc", "pluma"],
+    ]) {
+      const env = on(desktop);
+      assert.deepEqual(await opened(t, "calculator", all, env), [calculator]);
+      for (const name of ["textedit", "notepad"])
+        assert.deepEqual(await opened(t, name, editors, env), [editor]);
+    }
+    // Another one counts too if it's the only one here.
+    for (const [desktop, name, only] of [
+      ["KDE", "calculator", "gnome-calculator"],
+      ["XFCE", "calculator", "galculator"],
+      ["GNOME", "calculator", "kcalc"],
+      ["GNOME", "textedit", "gedit"],
+      ["GNOME", "camera", "cheese"],
+      [undefined, "calendar", "korganizer"],
+    ])
+      assert.deepEqual(await opened(t, name, [only], on(desktop)), [only]);
+    // If none is here, the message names the one that people there know. The
+    // settings of another desktop never open instead.
+    for (const [desktop, name, first] of [
+      ["KDE", "calculator", "kcalc"],
+      ["GNOME", "calculator", "gnome-calculator"],
+      ["KDE", "settings", "systemsettings"],
+    ])
+      await assert.rejects(
+        opened(t, name, ["gnome-control-center"], on(desktop)),
+        { message: `Could not open ${first}. Is it installed?` },
+      );
+  },
+);
+test(
+  "Linux opens an app from Flatpak that isn't on the PATH",
+  posix,
+  async (t) => {
+    for (const dir of ["system", "user"]) {
+      const spotify = dir + "/exports/bin/com.spotify.Client";
+      for (const name of ["spotify", "music"])
+        assert.deepEqual(await opened(t, name, [spotify], x11), [spotify]);
+      // One that is on the PATH goes first, and Chrome before Chromium.
+      assert.deepEqual(await opened(t, "spotify", [spotify, "spotify"], x11), [
+        "spotify",
+      ]);
+      const chrome = dir + "/exports/bin/com.google.Chrome";
+      assert.deepEqual(await opened(t, "chrome", ["chromium", chrome], x11), [
+        chrome,
+      ]);
+      await assert.rejects(opened(t, "slack", [spotify], x11), {
+        message: "Could not open slack. Is it installed?",
+      });
+    }
+  },
+);

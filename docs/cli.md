@@ -23,7 +23,7 @@ printf 'scroll down\nwhat changed?\n' | node bin/opensky-cli.js
 
 Text requests only. For the built-in `type` command, spaces and tabs after the first separating space are part of the text, including any at the end. Quote the whole request in your shell to keep them.
 
-The videos folder is Movies on a Mac and Videos on Windows. On Linux the CLI looks up Desktop, Downloads, Documents, Pictures and Videos in `$XDG_CONFIG_HOME/user-dirs.dirs`, normally `~/.config/user-dirs.dirs`. If your desktop puts pictures in `~/Bilder`, “open the pictures folder” opens that folder. A missing entry uses the English name. If the configured folder no longer exists, the command stops.
+The videos folder is Movies on a Mac. On Windows the CLI asks the system where each folder is, so it opens your Desktop, Documents or Pictures in OneDrive if they were moved there. On Linux the CLI looks up Desktop, Downloads, Documents, Pictures and Videos in `$XDG_CONFIG_HOME/user-dirs.dirs`, normally `~/.config/user-dirs.dirs`. If your desktop puts pictures in `~/Bilder`, “open the pictures folder” opens that folder. A missing entry uses the English name. If the configured folder no longer exists, the command stops.
 
 ## Choose a provider
 
@@ -65,7 +65,7 @@ The app asks before a model-proposed click, typing, or a key that can change som
 
 The CLI asks on its controlling terminal, `/dev/tty`, and never reads the answer from stdin. It lists every step in the batch, including any text to type, and shows a four-digit code. Quoted text shows hidden characters as escapes. For example, a line separator appears as `\u2028` and a literal backslash before those letters appears as `\\u2028`. This changes only the preview.
 
-Type that code and press Enter to allow the batch. Any other answer cancels it and nothing is sent. A new code each time means keys typed earlier, by you or by the model, can't approve a later batch.
+Type that code and press Enter to allow the batch. Any other answer, or none within 24 seconds, cancels it and nothing is sent. A new code each time means keys typed earlier, by you or by the model, can't approve a later batch.
 
 Without a terminal, for example in CI, under a service manager or on Windows, a batch that needs approval is rejected and nothing is sent. Piping `yes` into the CLI doesn't approve anything. Screen questions, labels and other steps that need no approval still work, except that model typing and key presses always need a focused window that can be read, as described below.
 
@@ -82,11 +82,23 @@ A click or an opened app can move focus or change the screen. If a later key, cl
 
 The window you want typed into can't be the terminal running the CLI. If the window that had focus before the prompt still has it when you answer, the typing would go to the CLI's own input, so the batch is rejected and nothing is sent. Run the CLI in one window and work in another.
 
+### Over SSH
+
+You can run the CLI on a Linux computer from another one over SSH and answer there. Set `DISPLAY` to the desktop it should control, for example `DISPLAY=:0`. Since you answer on another computer, the window in front stays where it is, and approved typing goes there.
+
+Nothing is typed if the CLI can’t tell that your terminal is on another computer:
+
+- With `tmux`, `screen` or `sudo` between SSH and the CLI, because that terminal could be shown anywhere.
+- With X11 forwarding, or if you connect from the computer to itself.
+- If the window in front can show a terminal itself, for example xterm or VS Code, or doesn’t say which program it belongs to.
+
 Screenshots must match exactly. A hover highlight or an animation near the target can keep them from matching until the wait runs out. Then nothing is sent, and you can ask again. A blinking caret usually matches again within the wait. To avoid this, answer the prompt with the keyboard and leave the mouse where it is.
 
 Typing and key presses from the model are bound to the focused window even when the batch needs no approval. Moving the pointer can change focus too, so the focused window is checked again before every key, and the batch stops before any key if it no longer matches.
 
 The focused window can be read on X11 (`xdotool getactivewindow`) and Hyprland (`hyprctl activewindow`). On macOS and Windows it can't be read yet, so any batch from the model that types or presses keys is rejected there and nothing is sent. Batches that only click still work, and so do built-in commands such as `press escape`. Windows has no `/dev/tty`, so batches that need approval never run there, as described above.
+
+The built-in `type` and `press` commands go to the window that has the keyboard when they start. If another window gets it while the CLI types, the CLI stops and reports `The target changed`. That works on Windows, X11 and Hyprland. On X11, the one character that’s being sent at that moment can still arrive in the other window. On macOS the CLI can’t check this yet.
 
 ## Output
 

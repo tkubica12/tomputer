@@ -3419,7 +3419,7 @@
           const row = (id, n, s) =>
             `<div class="ln"><span class="st" id="${id}"></span><div>${n}<small>${s}</small></div><span class="r" id="${id}r"></span></div>`;
           view(
-            `${copy("Connecting ChatGPT", "Opensky handles each of these for you.", "top")}<div class="card glass in d2">${row("a", "Add the ChatGPT connector", "A small helper from OpenAI")}${row("b", "Sign in", "Opens in your browser")}${row("c", "Pick the best model on your plan", "Needs to see the screen and answer quickly")}</div>${foot('<button class="btn pri" id="nx" data-a="next" disabled>Continue</button>')}`,
+            `${copy("Connecting ChatGPT", "Opensky handles each of these for you.", "top")}<div class="card glass in d2">${row("a", "Add the ChatGPT connector", "A small helper from OpenAI")}${row("b", "Sign in", "Opens in your browser")}${row("c", "Pick the best model on your plan", "Needs to see the screen and answer quickly")}</div>${foot('<button class="btn pri" id="nx" data-a="useChatGPT" disabled>Use ChatGPT</button>')}`,
           );
           go(async () => {
             await sleep(500);
@@ -3441,10 +3441,7 @@
           await sleep(1300);
           $("#c").className = "st ok";
           $("#cr").textContent = "GPT-6.1 Terra";
-          S.ai = "ChatGPT";
-          S.model = "GPT-6.1 Terra";
-          S.liveOk = S.live = false;
-          $("#view h1").textContent = "ChatGPT is connected";
+          $("#view h1").textContent = "ChatGPT is ready";
           $("#view .sub").textContent =
             "Opensky picked Terra. If a better fit appears on your plan, you’ll get a suggestion.";
           $("#nx").disabled = false;
@@ -3905,6 +3902,15 @@
                     b2("Sign in", 'data-go="chatgpt"'),
                 ),
               ),
+            oldconnector: () =>
+              dock(
+                note(
+                  "ChatGPT needs a newer connector",
+                  `The one on ${here()} is too old for this model. Opensky adds its own and leaves yours as it is.`,
+                  b1("Not now", 'data-m="idle"') +
+                    b2("Add it", 'data-go="chatgpt"'),
+                ),
+              ),
             noserver: () =>
               dock(
                 note(
@@ -3912,6 +3918,15 @@
                   "Check that it’s on and on the same network as " +
                     here() +
                     ".",
+                  b1("Use another AI", 'data-pg="switch"') +
+                    b2("Try again", 'data-m="work"'),
+                ),
+              ),
+            noanswer: () =>
+              dock(
+                note(
+                  "That didn’t work",
+                  "The AI sent something Opensky can’t use. Try again, or use another AI.",
                   b1("Use another AI", 'data-pg="switch"') +
                     b2("Try again", 'data-m="work"'),
                 ),
@@ -4303,15 +4318,25 @@
               S.ai === "ChatGPT"
                 ? line(
                     `Turn speech into text on ${here()}`,
-                    S.set.away
-                      ? "Off. ChatGPT hears you directly."
-                      : "The sound is never saved or sent",
+                    !S.set.away
+                      ? "The sound is never saved or sent"
+                      : S.set.deaf
+                        ? '<span style="color:var(--color-warn)">Off. This ChatGPT model can’t hear you.</span>'
+                        : "Off. ChatGPT hears you directly.",
                     sw(
                       !S.set.away,
                       "away",
                       `Turn speech into text on ${here()}`,
                     ),
-                  )
+                  ) +
+                  (S.set.away && S.set.deaf
+                    ? link(
+                        "Choose another model",
+                        "GPT-6.3 Astra can hear you",
+                        "",
+                        'data-pg="ai"',
+                      )
+                    : "")
                 : `<p class="tip">${S.live ? `${S.ai} hears you directly while Live conversation is on.` : `Speech is turned into text on ${here()}. The sound is never saved or sent.`}</p>`
             }`,
           );
@@ -4960,6 +4985,12 @@
           S.voice = false;
           move(1);
         },
+        useChatGPT: () => {
+          S.ai = "ChatGPT";
+          S.model = "GPT-6.1 Terra";
+          S.liveOk = S.live = false;
+          move(1);
+        },
         next: () => move(1),
         back: () => {
           if (S.sv) {
@@ -5439,8 +5470,8 @@
             ],
             [
               "chatgpt-done",
-              "ChatGPT: connected",
-              "The model is chosen for them.",
+              "ChatGPT: ready",
+              "The model is chosen, and waits for confirmation.",
               async () => {
                 at("ai");
                 A.chatgpt();
@@ -5908,6 +5939,15 @@
               },
             ],
             [
+              "settings-voice-deaf",
+              "Voice with a ChatGPT model that can’t hear",
+              "Says so before anyone speaks, and names a model that can.",
+              () => {
+                S.set.away = S.set.deaf = 1;
+                sett("voice");
+              },
+            ],
+            [
               "settings-voice-google",
               "Voice with a live conversation",
               "Any other AI: one line says who hears you.",
@@ -6179,6 +6219,12 @@
               () => mode("signedout"),
             ],
             [
+              "off-old-connector",
+              "ChatGPT connector too old",
+              "One press gets a newer one. Their own Codex stays as it is.",
+              () => mode("oldconnector"),
+            ],
+            [
               "off-server",
               "Server not answering",
               "The two likely causes, then Try again.",
@@ -6186,6 +6232,12 @@
                 S.ai = "Your server";
                 mode("noserver");
               },
+            ],
+            [
+              "off-answer",
+              "The AI’s answer can’t be used",
+              "Normal words instead of the technical reason.",
+              () => mode("noanswer"),
             ],
             [
               "off-unsure",

@@ -20,6 +20,8 @@ const {
   systemPreferences,
 } = require("electron");
 const { setTimeout: wait } = require("node:timers/promises");
+const { getDefaultAutoSelectFamilyAttemptTimeout } = require("node:net");
+const { getCACertificates } = require("node:tls");
 const assert = require("node:assert/strict");
 const { twoScreens } = require("./screen-fixture");
 const { translate } = require("../app/i18n");
@@ -54,6 +56,11 @@ if (process.platform === "darwin") {
     access.microphone = access.refuse ? "denied" : "granted";
     return !access.refuse;
   };
+}
+// Windows never asks. The switch of a hosted machine is really off.
+if (process.platform === "win32") {
+  access.microphone = "granted";
+  systemPreferences.getMediaAccessStatus = (kind) => access[kind];
 }
 // The screen is simulated here. Don’t ask GNOME to share the real one.
 delete process.env.WAYLAND_DISPLAY;
@@ -173,6 +180,33 @@ app.whenReady().then(() => {
     });
   };
 });
+// At another display scale, the page can say that it's one unit larger than the
+// bar. checkCompactBounds() compares the real size.
+const near = (side, size) =>
+  `Math.abs(${side} - ${size}) <= (devicePixelRatio === 1 ? 0 : 1)`;
+const small = `${near("innerWidth", 240)} && ${near("innerHeight", 42)}`;
+function checkCompactBounds(bar) {
+  const bounds = bar.getBounds();
+  if (process.platform !== "win32") {
+    assert.deepEqual([bounds.width, bounds.height], [240, 42]);
+    return;
+  }
+
+  // Rounding both edges to DIP can add a unit even at 300% if the
+  // monitor origin is off the DIP grid. Compare physical sizes directly.
+  const { scaleFactor } = screen.getDisplayMatching(bounds);
+  const getWindowRect = require("koffi")
+    .load("user32.dll")
+    .func("int __stdcall GetWindowRect(void*, _Out_ int32_t*)");
+  const rect = new Int32Array(4);
+  assert.ok(getWindowRect(bar.getNativeWindowHandle().readBigUInt64LE(), rect));
+  const [left, top, right, bottom] = rect;
+  assert.deepEqual(
+    [right - left, bottom - top],
+    [Math.round(240 * scaleFactor), Math.round(42 * scaleFactor)],
+  );
+}
+
 require("../app/main");
 assert.equal(process.env.OPENSKY_CUSTOM_API_KEY, undefined);
 app
@@ -192,9 +226,18 @@ app
       );
       return bar;
     }, "the bar");
+    // Windows can make a new window higher than the bar.
+    if (process.platform === "win32") checkCompactBounds(bar);
+    // On a slow line, a server can take this long to answer.
+    assert(getDefaultAutoSelectFamilyAttemptTimeout() >= 1000);
+    // Antivirus programs sign connections with a certificate of their own.
+    const trusted = new Set(getCACertificates("default"));
+    assert(getCACertificates("system").every((one) => trusted.has(one)));
     const run = (code) => bar.webContents.executeJavaScript(code, true);
     const check = async (code) => {
-      for (let i = 0; i < 160; i++) {
+      // The first question of a busy hosted Mac took longer than 4 seconds.
+      const until = performance.now() + 15000;
+      while (performance.now() < until) {
         if (await run(code)) return;
         await wait(25);
       }
@@ -305,7 +348,7 @@ app
     ]) {
       await open(page);
       await check(
-        "innerWidth === 352 && panel.scrollWidth <= panel.clientWidth",
+        `${near("innerWidth", 352)} && panel.scrollWidth <= panel.clientWidth`,
       );
       assert(
         await run(
@@ -344,6 +387,18 @@ app
         "the choice to be saved",
       );
     }
+    // Not every ChatGPT model takes sound. The page says so and leads to one
+    // that does.
+    assert.deepEqual(
+      await run(
+        `applyPrefs({ ...prefs, provider: "chatgpt", hears: "ai", voice: true, deaf: true, hearers: ["gpt-6.3-astra"] }); openSettings("voice"); { const other = ${row("Choose another model")}; const said = [${choice}.querySelector(".warn").textContent, other.textContent]; other.click(); [...said, page] }`,
+      ),
+      [
+        "Off. This ChatGPT model can’t hear you.",
+        "Choose another modelGPT-6.3 Astra can hear you",
+        "ai",
+      ],
+    );
     // On a short display the page scrolls and the window never grows past it.
     const reduced = await run(
       'matchMedia("(prefers-reduced-motion: reduce)").matches',
@@ -368,7 +423,7 @@ app
         });
         screen.dispatchEvent(new Event("change"));
       `);
-      await check("innerWidth === 352 && Math.abs(innerHeight - 296) <= 1");
+      await check(`${near("innerWidth", 352)} && ${near("innerHeight", 296)}`);
       await check(
         '$("settings").offsetHeight === 254 && getComputedStyle($("sheet")).maxHeight === "254px"',
       );
@@ -426,8 +481,10 @@ app
       // Each Back step returns to the row that opened that page.
       const before = await layout();
       assert.equal(before.command, 42);
-      assert.equal(Math.round(before.top), before.content - before.height);
-      assert(before.bottom <= 0);
+      // At a display size such as 125%, these end between two pixels.
+      const end = before.content - before.height;
+      assert(Math.abs(before.top - end) <= 1, `${before.top}, not ${end}`);
+      assert(before.bottom < 1);
       await run(row("More") + ".click()");
       assert.equal(await run('positions.get("main")'), before.top);
       await check(
@@ -462,14 +519,14 @@ app
         screen.dispatchEvent(new Event("change"));
       `);
       await check(
-        'screen.availHeight === 260 && page === "more" && $("settings").offsetHeight === 236 && Math.abs(innerHeight - 236) <= 1',
+        `screen.availHeight === 260 && page === "more" && $("settings").offsetHeight === 236 && ${near("innerHeight", 236)}`,
       );
       await run('$("settings").querySelector(".head button").click()');
       assert(await run("document.activeElement === " + row("More")));
       const shorter = await layout();
       assert.equal(shorter.height, 194);
       assert.equal(shorter.command, 42);
-      assert(shorter.top > before.top && shorter.bottom <= 0);
+      assert(shorter.top > before.top && shorter.bottom < 1);
       // Back can grow the page before the native window has caught up.
       await run(row("More") + ".click()");
       workHeight = 320;
@@ -481,7 +538,7 @@ app
         `),
         [0, 254],
       );
-      await check("Math.abs(innerHeight - 296) <= 1");
+      await check(near("innerHeight", 296));
       assert.deepEqual(await layout(), before);
     } finally {
       screen.getDisplayMatching = matchDisplay;
@@ -528,6 +585,14 @@ app
     assert.equal(await run("page"), "instructions");
     // Only Linux shares one pointer with the person.
     await open("more");
+    // The switch is gone while the AI in use doesn't get button names.
+    const names = row("Share button names");
+    const { controlNames } = await prefs();
+    for (const offered of [true, false]) {
+      await run(`applyPrefs({ ...prefs, controlNames: ${offered} })`);
+      assert.equal(await run(`!!${names}`), offered);
+    }
+    await run(`applyPrefs({ ...prefs, controlNames: ${controlNames} })`);
     const pause = row("Pause when I move the mouse");
     assert.equal(await run(`!!${pause}`), process.platform === "linux");
     const canChooseScreen = process.platform !== "linux" || driver.x11;
@@ -628,11 +693,21 @@ app
       setupWindow().webContents.executeJavaScript(code, true);
     await until(() => setup('step === "key" && single'), "the key screen");
     assert.equal((await prefs()).provider, "openrouter");
+    // Back shows the other ways in. First-run setup is over, so that's as far
+    // as it goes.
+    await setup('view.querySelector(".foot .rnd").click()');
+    await until(() => setup('step === "ai" && single'), "the list of AIs");
     assert.equal(
       await setup('view.querySelector(".foot .rnd")'),
       null,
-      "Opened for one thing, so there's nothing to go back to",
+      "Nothing comes before the list",
     );
+    assert.equal(
+      await setup('$("next").textContent'),
+      "Keep OpenRouter",
+      "The AI that works can stay",
+    );
+    await setup('go("key")');
     await setup(
       `{const f=view.querySelector(".field");f.value="AIza"+"x".repeat(35);f.oninput();$("next").click()}`,
     );
@@ -680,6 +755,12 @@ app
       const sent = [];
       let lists = 0;
       global.fetch = (url, init) => {
+        if (url === "https://busy.example.com/v1/models")
+          return Promise.resolve(
+            Response.json({ data: [{ id: "busy-vl" }, { id: "other-vl" }] }),
+          );
+        if (url.startsWith("https://busy.example.com/"))
+          return Promise.resolve(new Response("", { status: 429 }));
         if (url === "http://localhost:1234/v1/models") {
           lists++;
           return Promise.resolve(
@@ -755,6 +836,26 @@ app
         await type(1, "synthetic-last");
         assert.equal(await button(), "Connect");
         assert.equal(await tag(), "");
+        // A busy server keeps its models, and never replaces what worked.
+        await type(0, "https://busy.example.com/v1");
+        await setup('$("next").click()');
+        await until(async () => (await button()) === "Continue", "a busy list");
+        assert.match(await setup("view.innerText"), /Not tested yet/);
+        assert.equal(await setup('view.querySelector(".md").disabled'), false);
+        await setup('$("next").click()');
+        await until(
+          async () => (await tag()) === "Not connected",
+          "still busy",
+        );
+        assert.match(
+          await setup("view.innerText"),
+          /busy\.example\.com accepted the key, but the account is out of credit or over its limit/,
+        );
+        assert.equal(
+          await setup('view.querySelectorAll(".field")[2].hidden'),
+          false,
+        );
+        assert.equal((await prefs()).provider, "gemini");
         // Browsing local weights must not load them into the server.
         await type(0, "http://localhost:1234/v1");
         await type(1, "synthetic-local");
@@ -1153,13 +1254,12 @@ app
     // The renderer and the frameless native window must agree on the size.
     // An invisible larger window could still intercept desktop clicks.
     await run('over = false; closeSheet(); show("idle")');
-    await check("innerWidth === 240 && innerHeight === 42");
-    assert.deepEqual(
-      [bar.getBounds().width, bar.getBounds().height],
-      [240, 42],
-    );
+    await check(small);
+    checkCompactBounds(bar);
     await run('finish({ kind: "reply", text: "مرحبا ".repeat(200) })');
-    await check("innerHeight > 200 && innerHeight < 340 && innerWidth === 352");
+    await check(
+      `innerHeight > 200 && innerHeight < 340 && ${near("innerWidth", 352)}`,
+    );
     const reply = 'document.querySelector(".reply")';
     await check(
       `panel.scrollWidth <= panel.clientWidth && ${reply}.scrollHeight > ${reply}.clientHeight`,
@@ -1212,7 +1312,7 @@ app
     );
     await until(() => !bar.isVisible(), "Esc to close the reply, then hide");
     secondLaunch([], false);
-    await check('$("sheet").hidden && innerHeight === 42');
+    await check(`$("sheet").hidden && ${near("innerHeight", 42)}`);
     await run('finish({ kind: "reply", text: "Over budget. ".repeat(200) })');
     await check(`${reply}.scrollHeight > ${reply}.clientHeight`);
     await run(`${reply}.scrollTop = ${reply}.scrollHeight`);
@@ -1222,15 +1322,11 @@ app
     await run('$("close-reply").click()');
     await until(() => !bar.isVisible(), "Close to hide the reply and bar");
     secondLaunch([], false);
-    await check(
-      '$("sheet").hidden && innerWidth === 240 && innerHeight === 42',
-    );
+    await check(`$("sheet").hidden && ${small}`);
     await run('$("gear").click()');
-    await check('innerWidth === 352 && page === "main"');
+    await check(`${near("innerWidth", 352)} && page === "main"`);
     await run('$("gear").click()');
-    await check(
-      "innerWidth === 240 && innerHeight === 42 && document.activeElement === input",
-    );
+    await check(`${small} && document.activeElement === input`);
     console.log("Compact bar, long reply and settings round trip passed");
     await send("label مرحبًا");
     await check('said === "Done"');
@@ -1256,7 +1352,7 @@ app
         };
         await run('sky.invoke("set", "voice", true)');
         await run('over = false; closeSheet(); show("idle")');
-        await check('innerWidth === 240 && !$("go").hidden');
+        await check(`${near("innerWidth", 240)} && !$("go").hidden`);
         // Check the actual hit target as Settings appears. The native window and
         // the microphone must both stay put, including with reduced motion.
         const micCenter = await run(`(() => {
@@ -1265,7 +1361,8 @@ app
           return r.x + r.width / 2;
         })()`);
         await check('$("gear").offsetWidth === 30');
-        assert.equal(bar.getBounds().width, 240);
+        if (process.platform === "win32") checkCompactBounds(bar);
+        else assert.equal(bar.getBounds().width, 240);
         await check(
           `!$("go").hidden && $("go").contains(document.elementFromPoint(${micCenter}, 21))`,
         );
@@ -1296,8 +1393,10 @@ app
           $("go").removeEventListener(type, press);`);
         await run("panel.onmouseleave()");
         console.log("Pointing at the microphone keeps its click target");
-        // A microphone that macOS turned off leads to its switch, not to Whisper.
-        if (process.platform === "darwin") {
+        // A microphone that macOS or Windows turned off leads to its switch,
+        // not to Whisper.
+        if (process.platform !== "linux") {
+          access.microphone = "denied";
           await run("beginVoice()");
           await notice("can’t hear you");
           assert.deepEqual(requests, []);
@@ -1654,6 +1753,14 @@ app
     );
     await check('!voice && !stream && mode === "idle" && input.value === "o"');
     await run('input.value = ""; refresh()');
+    // An input method such as Korean needs the field before the first key.
+    bar.webContents.send("ui", "opened");
+    await check(
+      'voice && audioReady && mode === "listening" && document.activeElement === input',
+    );
+    assert(await run('document.execCommand("insertText", false, "안")'));
+    await check('!voice && !stream && mode === "idle" && input.value === "안"');
+    await run('input.value = ""; refresh()');
     // Coming back to a bar that's already open doesn't start it again.
     const callsSoFar = voiceCalls;
     secondLaunch([], false);
@@ -1666,11 +1773,11 @@ app
     await check('voice && audioReady && mode === "listening"');
     // Listening is visible and Stop is always in reach.
     await check(
-      'innerHeight === 42 && !$("wave").hidden && !$("stop").hidden && $("stop").getBoundingClientRect().right <= innerWidth',
+      `${near("innerHeight", 42)} && !$("wave").hidden && !$("stop").hidden && $("stop").getBoundingClientRect().right <= innerWidth`,
     );
     bar.webContents.send("ui", "partial", "where did I go over budget");
     await check(
-      '$("words").offsetWidth > 0 && innerWidth > 240 && $("stop").getBoundingClientRect().right <= innerWidth',
+      '$("words").offsetWidth > 0 && innerWidth > 241 && $("stop").getBoundingClientRect().right <= innerWidth',
     );
     const idle = "!voice && !stream && !context";
     await run('$("stop").click()');

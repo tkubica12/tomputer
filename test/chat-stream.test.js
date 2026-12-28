@@ -116,9 +116,9 @@ test("JSON tool replies respect the finish reason and preserve gateway metadata"
     { choices: [{ ...choice, message: { ...message, function_call: {} } }] },
     { choices: [{ ...choice, message: { ...message, refusal: "private" } }] },
     { choices: [{ ...choice, message: { ...message, role: "user" } }] },
-    ...["length", "content_filter", "stop", "error", null].map(
-      (finish_reason) => ({ choices: [{ ...choice, finish_reason }] }),
-    ),
+    ...["length", "content_filter", "error", null].map((finish_reason) => ({
+      choices: [{ ...choice, finish_reason }],
+    })),
   ])
     await assert.rejects(readMessage(Response.json(result)), {
       message: "The model sent an invalid response.",
@@ -188,6 +188,30 @@ test("streams accumulated display text across UTF-8 and CRLF boundaries", async 
   assert.equal(stream.cancelled, 1);
 });
 
+test("a blank call ID after the first piece keeps the original", async () => {
+  // Qwen repeats the ID and name as empty strings on every later piece.
+  const later = (text, id = "") =>
+    delta(calls({ index: 0, id, function: { name: "", arguments: text } }));
+  const first = delta(calls(tool(args.slice(0, 8))));
+  const { index: _index, ...whole } = tool(args);
+  const message = await readMessage(
+    response(first + later(args.slice(8, 20)) + later(args.slice(20)) + finish),
+  );
+  assert.deepEqual(message.tool_calls, [whole]);
+
+  // A blank piece doesn't let another ID in, and a call still needs one.
+  const rest = args.slice(8);
+  for (const data of [
+    first + later("") + later(rest, "call-2") + finish,
+    first + later(rest, " ") + finish,
+    first + later(rest, 1) + finish,
+    delta(calls({ ...tool(args.slice(0, 8)), id: "" })) + later(rest) + finish,
+  ])
+    await assert.rejects(readMessage(response(data)), {
+      message: "Unsupported tool request.",
+    });
+});
+
 test("a tool may finish with its final fragment in the same event", async () => {
   const data =
     event({ choices: [], usage: {} }) +
@@ -197,6 +221,63 @@ test("a tool may finish with its final fragment in the same event", async () => 
   assert.equal(message.tool_calls[0].function.arguments, args);
 });
 
+test("several calls in one reply stay apart", async () => {
+  const second = { ...tool(args), index: 1, id: "call-2" };
+  const { index: _first, ...one } = tool(args);
+  const { index: _second, ...two } = second;
+  for (const data of [
+    delta(calls(tool(args), second), "tool_calls"),
+    delta(calls(tool(args))) + delta(calls(second)) + finish,
+    delta(calls(tool(args.slice(0, 8)))) +
+      delta(calls({ ...second, function: { name: "desktop" } })) +
+      delta(
+        calls(
+          { index: 1, function: { arguments: args } },
+          { index: 0, function: { arguments: args.slice(8) } },
+        ),
+      ) +
+      finish,
+  ]) {
+    const message = await readMessage(response(data));
+    assert.deepEqual(message.tool_calls, [one, two]);
+  }
+});
+
+// Google ends a streamed call like an answer, and doesn't number several.
+test("a complete call counts when the service only says that the reply is over", async () => {
+  const extra_content = { google: { thought_signature: "signed" } };
+  const { index, ...one } = { ...tool(args), extra_content };
+  const { extra_content: _, ...two } = { ...one, id: "call-2" };
+  const end = delta({ role: "assistant" }, "stop");
+  for (const [data, expected] of [
+    [delta(calls(one)) + end, [one]],
+    [delta(calls(one), "stop"), [one]],
+    [delta(calls(tool(args))) + end, [tool(args)]],
+    [delta(calls(one, two)) + end, [one, two]],
+    [delta(calls(one)) + delta(calls(two)) + end, [one, two]],
+    // Pieces without a number go on with the last call.
+    [
+      delta(calls({ ...one, function: { name: "desktop" } })) +
+        delta(calls({ function: { arguments: args.slice(0, 8) } })) +
+        delta(calls({ id: "call-1", function: { arguments: args.slice(8) } })) +
+        delta(calls({ ...two, function: { name: "desktop" } })) +
+        delta(calls({ id: "", function: { arguments: args } })) +
+        end,
+      [one, two],
+    ],
+  ]) {
+    const { tool_calls } = await readMessage(response(data));
+    assert.deepEqual(
+      tool_calls,
+      expected.map(({ index, ...call }) => call),
+    );
+  }
+  // Also in one piece.
+  const message = { role: "assistant", ...calls(one) };
+  const choices = [{ index: 0, message, finish_reason: "stop" }];
+  assert.deepEqual(await readMessage(Response.json({ choices })), message);
+});
+
 test("refuses partial, conflicting and failed tool streams", async () => {
   const pending = delta(calls(tool(args)));
   for (const data of [
@@ -204,8 +285,10 @@ test("refuses partial, conflicting and failed tool streams", async () => {
     pending + "data: [DONE]\n\n",
     pending + finish.trimEnd(),
     pending + delta({}, "length"),
-    pending + delta({}, "stop"),
     pending + delta({}, "content_filter"),
+    pending + delta({}, "error"),
+    delta(calls(tool('{"private":'))) + delta({}, "stop"),
+    delta(calls({ ...tool(args), id: "" })) + delta({}, "stop"),
     pending + delta({ refusal: "no" }, "tool_calls"),
     pending + delta({ error: "private" }, "tool_calls"),
     event({ id: "one", choices: [{ delta: calls(tool(args)) }] }) +
@@ -217,6 +300,10 @@ test("refuses partial, conflicting and failed tool streams", async () => {
     pending + "event: error\ndata: {}\n\n" + finish,
     pending + "data: private\n\n" + finish,
     pending + delta(calls({ index: 1 })) + finish,
+    pending + delta(calls({ ...tool("[]"), index: 1, id: "b" })) + finish,
+    delta(calls({ ...tool(args), index: 1 })) + finish,
+    delta(calls({ ...tool(args), index: -1 })) + finish,
+    delta(calls({ ...tool(args), index: "0" })) + finish,
     pending + delta(calls({ id: "call-2", index: 0 })) + finish,
     delta(calls(tool(args), tool(args))) + finish,
     delta(calls({ ...tool(args), type: "command" })) + finish,
@@ -233,6 +320,75 @@ test("refuses partial, conflicting and failed tool streams", async () => {
       return true;
     });
   }
+});
+
+test("a limit or failure in the middle of a reply says what it is", async () => {
+  // The format is OpenRouter's: https://openrouter.ai/docs/api-reference/errors
+  const failure = (code) => ({
+    id: "gen-1",
+    error: { code, message: "private", metadata: { error_type: "private" } },
+    choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }],
+  });
+  const limit = "OpenRouter rate limit reached. Try again shortly.";
+  const failed = "The model stream failed.";
+  for (const [code, message] of [
+    [429, limit],
+    ["429", limit],
+    ["rate_limit_exceeded", limit],
+    ["insufficient_quota", limit],
+    ["credit_balance_exhausted", limit],
+    ["project_spend_limit_exceeded", limit],
+    [402, "OpenRouter needs more credits."],
+    [502, "OpenRouter returned 502."],
+    ["server_error", "OpenRouter returned 500."],
+    // The key was already accepted, and anything else could be private.
+    [401, failed],
+    [400, failed],
+    [200, failed],
+    [5e10, failed],
+    ["token_limit_exceeded", failed],
+    ["private", failed],
+    [{ private: 429 }, failed],
+    [null, failed],
+    [undefined, failed],
+  ]) {
+    const pending = delta(calls(tool(args)));
+    for (const data of [
+      ": OPENROUTER PROCESSING\n\n" + event(failure(code)),
+      pending + event(failure(code)) + finish,
+      pending + "event: error\n" + event(failure(code)) + finish,
+      pending + "event: error\n" + event({ code, message: "private" }) + finish,
+    ])
+      await assert.rejects(
+        readMessage(response(data), undefined, undefined, "OpenRouter"),
+        { message },
+      );
+  }
+  // An error without details, or with some that can't be read, is still one.
+  const pending = delta(calls(tool(args)));
+  for (const data of ["", "data: null\n", "data: private\n"])
+    await assert.rejects(
+      readMessage(response(pending + "event: error\n" + data + "\n" + finish)),
+      (error) => !/private/.test(error.message),
+    );
+  // Some close the connection without the empty line that ends an event.
+  for (const data of ["", "data: {", 'data: {"message":"private"}\n'])
+    await assert.rejects(
+      readMessage(response(pending + "event: error\n" + data)),
+      { message: failed },
+    );
+});
+
+test("a limit in a reply that arrives in one piece says what it is", async () => {
+  const error = { code: 429, message: "private" };
+  for (const payload of [
+    { error },
+    { choices: [{ index: 0, error, finish_reason: "error" }] },
+  ])
+    await assert.rejects(
+      readMessage(Response.json(payload), undefined, undefined, "OpenRouter"),
+      { message: "OpenRouter rate limit reached. Try again shortly." },
+    );
 });
 
 test("Stop cancels an idle reader and prevents a buffered finish from escaping", async () => {
@@ -273,6 +429,38 @@ test("an aborted stream read preserves the request deadline", async () => {
   deadline.abort(new DOMException("deadline", "TimeoutError"));
   await assert.rejects(reading, { name: "TimeoutError" });
   assert.equal(response.body.locked, false);
+});
+
+// Services wrap every few letters in a few hundred bytes.
+const piece = (part, finish_reason = null) =>
+  event({
+    id: "gen-1766700000-abcdefghijklmnopqrst",
+    object: "chat.completion.chunk",
+    created: 1766700000,
+    model: "example/thinking-model",
+    system_fingerprint: "fp_0123456789",
+    choices: [{ index: 0, delta: part, logprobs: null, finish_reason }],
+  });
+
+test("a model can think for a long time before it acts", async () => {
+  const thought = piece({ content: null, reasoning_content: " the" });
+  const stream = streaming();
+  const read = readMessage(stream.response);
+  for (let i = 0; i < 100; i++) stream.send(thought.repeat(100));
+  stream.send(piece(calls(tool(args))) + piece({}, "tool_calls"));
+  const message = await read;
+  assert.equal(message.reasoning_content, " the".repeat(10000));
+  assert.equal(message.tool_calls[0].function.arguments, args);
+});
+
+test("a stream that never finishes still has a limit", async () => {
+  const stream = streaming();
+  const read = readMessage(stream.response);
+  const pieces = piece({ reasoning_content: " the" }).repeat(3500);
+  const enough = Math.ceil((16 * 1024 * 1024) / pieces.length) + 1;
+  for (let i = 0; i < enough; i++) stream.send(pieces);
+  await assert.rejects(read, /too large/);
+  assert.equal(stream.cancelled, 1);
 });
 
 test("oversized streams stop before buffering an unterminated event", async () => {

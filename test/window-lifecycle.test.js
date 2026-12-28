@@ -5,6 +5,7 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
+  Redraw,
   Visibility,
   coverage,
   everywhere,
@@ -86,6 +87,43 @@ test("Windows first paint after voice startup keeps the target focused", () => {
   assert.equal(visibility.park(), false);
 });
 
+test("an empty window makes macOS take a new picture after the bar hid", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const win = fakeWindow();
+  win.hide();
+  const log = [];
+  const redraw = new Redraw(win, () => log.push(win.isVisible()));
+  redraw.soon(30);
+  t.mock.timers.tick(29);
+  assert.equal(win.isVisible(), false);
+  t.mock.timers.tick(1);
+  // It covers the right screen before anybody could see it.
+  assert.deepEqual(log, [false]);
+  assert.equal(win.isVisible(), true);
+  t.mock.timers.tick(20);
+  assert.equal(win.isVisible(), false);
+  // A mark or the pointer that comes meanwhile stays.
+  redraw.soon(30);
+  t.mock.timers.tick(30);
+  redraw.leave();
+  t.mock.timers.tick(1000);
+  assert.equal(win.isVisible(), true);
+  // One that is there already does too.
+  redraw.soon(30);
+  t.mock.timers.tick(1000);
+  assert.equal(win.isVisible(), true);
+  assert.equal(log.length, 2);
+  // Quitting in between breaks nothing.
+  win.hide();
+  redraw.soon(30);
+  t.mock.timers.tick(30);
+  win.destroy();
+  t.mock.timers.tick(20);
+  redraw.soon(30);
+  t.mock.timers.tick(1000);
+  assert.equal(log.length, 3);
+});
+
 test("whoever takes pictures hears about the bar right before it hides", (t) => {
   let now = 1000;
   t.mock.method(performance, "now", () => now);
@@ -96,6 +134,7 @@ test("whoever takes pictures hears about the bar right before it hides", (t) => 
   );
   visibility.park();
   assert.deepEqual(heard, [[true, true]]);
+  assert.equal(visibility.left, 1000);
   // It was back too briefly to be in the latest picture for sure.
   visibility.restore();
   now += 100;
@@ -107,7 +146,9 @@ test("whoever takes pictures hears about the bar right before it hides", (t) => 
   visibility.review(false);
   assert.deepEqual(heard.at(-1), [true, true]);
   // Nothing to say about a bar that is already hidden, or that has the keyboard.
+  now += 50;
   visibility.review(false);
+  assert.equal(visibility.left, 3100);
   visibility.restore(false);
   win.setFocused(true);
   assert.equal(visibility.park(), false);
@@ -221,6 +262,22 @@ test("review reveals only a parked bar and preserves focus takeover", () => {
   assert.doesNotThrow(() => visibility.review(false));
 });
 
+test("on Hyprland the bar stays away until a question is answered", async () => {
+  // It comes back a moment later there, and would cover the question.
+  const win = fakeWindow();
+  const visibility = new Visibility(win, {
+    hypr: true,
+    activeWindow: async () => ({ pid: process.pid + 1, address: "0x11" }),
+  });
+  assert(visibility.park());
+  visibility.review(true);
+  await new Promise((done) => setTimeout(done, 150));
+  assert.equal(win.isVisible(), false);
+  assert.equal(visibility.handoff, undefined);
+  visibility.review(false);
+  assert.equal(win.isVisible(), false);
+});
+
 test("Visibility.park ignores a destroyed window instead of throwing", () => {
   const win = fakeWindow();
   const visibility = new Visibility(win);
@@ -300,36 +357,4 @@ test("Windows keeps Opensky above a full-screen app, not behind the taskbar", ()
     onTop({ setAlwaysOnTop: (...args) => calls.push(args) }, platform);
     assert.deepEqual(calls, [[true, level]]);
   }
-});
-
-test("Mac control scans can see behind the pointer without reviving dismissed marks", async () => {
-  const { MarkVisibility } = require("../app/visibility");
-  const win = fakeWindow();
-  const marks = new MarkVisibility(() => win);
-  const pause = Promise.withResolvers();
-  const first = marks.behind(async () => {
-    assert.equal(win.isVisible(), false);
-    await pause.promise;
-    return 8;
-  });
-  await marks.behind(async () => {
-    marks.show();
-    assert.equal(win.isVisible(), false);
-  });
-  assert.equal(win.isVisible(), false);
-  marks.hide();
-  pause.resolve();
-  assert.equal(await first, 8);
-  assert.equal(win.isVisible(), false);
-  await marks.behind(() => marks.show());
-  assert.equal(win.isVisible(), true);
-  assert.equal(win.isFocused(), false);
-  await assert.rejects(
-    marks.behind(async () => {
-      throw Error("cancelled");
-    }),
-    /cancelled/,
-  );
-  assert.equal(win.isVisible(), true);
-  await marks.behind(() => win.destroy());
 });

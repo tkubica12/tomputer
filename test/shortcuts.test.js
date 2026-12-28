@@ -16,6 +16,7 @@ test("allow only named folders and apps, including polite spoken requests", () =
     ["Hey Opensky, can you open Chrome?", "chrome"],
     ["Hey, Open Sky, can you open Chrome?", "chrome"],
     ["Opensky, please open my Downloads folder.", "downloads"],
+    ["Open my download folder.", "downloads"],
     ["Open the desktop", "desktop"],
     ["Open my documents", "documents"],
     ["Could you open pictures, please?", "pictures"],
@@ -43,6 +44,11 @@ test("allow only named folders and apps, including polite spoken requests", () =
     "don't open Chrome",
     "open constructor",
     "open the downloads app",
+    "open my download",
+    "open download app",
+    "open my download folder and delete the contents",
+    "don't open my download folder",
+    "open my work download folder",
     "open the safari folder",
     "open app",
     "open up",
@@ -68,6 +74,28 @@ test("allow only named folders and apps, including polite spoken requests", () =
     () => validate([{ action: "open", text: "/tmp" }]),
     /Unsupported app/,
   );
+});
+
+test("the greeting can end like a sentence of its own", () => {
+  for (const greeting of [
+    "Hey Opensky.",
+    "Hey Opensky!",
+    "Hey, Open Sky.",
+    "Opensky!",
+  ]) {
+    for (const [request, step] of [
+      ["Scroll down.", { action: "scroll", dy: 600 }],
+      ["Can you open Chrome?", { action: "open", text: "chrome" }],
+      ["Press primary+.", { action: "press", text: "primary+." }],
+    ])
+      assert.deepEqual(local(greeting + " " + request), step, greeting);
+    for (const request of [
+      "Don't open Chrome.",
+      "Scroll down. Then go back up.",
+      "",
+    ])
+      assert.equal(local(greeting + " " + request), undefined, request);
+  }
 });
 
 test("exact Chinese Chrome requests use the same local app as open Chrome", () => {
@@ -225,15 +253,43 @@ test("press commands accept key aliases and stay strict about non-chords", () =>
   for (const input of ["press enter then click", "press shift", "press f5"])
     assert.equal(local(input), undefined, input);
 });
+test("“Press Next” means a button, not the Page Down key", () => {
+  for (const input of [
+    "Press Next.",
+    "press next",
+    "Hey Opensky, please press Next",
+    "press prior",
+  ])
+    assert.equal(new LocalCommands().match(input), undefined, input);
+  assert.deepEqual(new LocalCommands().match("press page down"), {
+    action: "press",
+    text: "pagedown",
+  });
+  // An AI can still use the key's other name.
+  const [step] = validate([{ action: "press", text: "next" }]);
+  assert.equal(step.text, "pagedown");
+});
 test("spoken modifiers keep an exact shortcut local without widening the model contract", () => {
   for (const [input, text] of [
     ["Press Command A", "primary+a"],
     ["press control a", "ctrl+a"],
     ["Press Shift Tab.", "shift+tab"],
     ["Please press Command Shift P", "primary+shift+p"],
+    ["Press Command Shift + P", "primary+shift+p"],
+    ["Press Ctrl + Shift Page Down.", "ctrl+shift+pagedown"],
+    ["press command-shift+p", "primary+shift+p"],
     ["press option arrow right", "alt+right"],
     ["press Ctrl page down", "ctrl+pagedown"],
     ["press command .", "primary+."],
+    ["Press Ctrl-C.", "ctrl+c"],
+    ["Hey Opensky, press Command-Shift-P", "primary+shift+p"],
+    ["Press Control-Shift T.", "ctrl+shift+t"],
+    ["Press Alt-Tab, please.", "alt+tab"],
+    ["Press Page-Down.", "pagedown"],
+    ["press ctrl+page-down", "ctrl+pagedown"],
+    // Here the hyphen is the key itself.
+    ["Press Ctrl -.", "ctrl+-"],
+    ["press ctrl+-", "ctrl+-"],
   ]) {
     assert.deepEqual(local(input), { action: "press", text }, input);
   }
@@ -244,12 +300,24 @@ test("spoken modifiers keep an exact shortcut local without widening the model c
     "press control a and click",
     "don't press command a",
     "press ctrl ++ a",
+    "press command shift + + P",
+    "press command shift +",
+    "press ctrl + shift p and click",
+    "press ctrl tab + p",
+    "don't press command shift + p",
+    "press a-b",
+    "press ctrl-",
+    "press ctrl--c",
+    "press ctrl-c and click",
+    "don't press ctrl-c",
   ])
     assert.equal(local(input), undefined, input);
-  assert.throws(
-    () => validate([{ action: "press", text: "command a" }]),
-    /Unsupported shortcut/,
-  );
+  for (const text of ["command a", "ctrl-c", "command shift + p"])
+    assert.throws(
+      () => validate([{ action: "press", text }]),
+      /Unsupported shortcut/,
+      text,
+    );
   assert.deepEqual(local("type press Command A"), {
     action: "type",
     text: "press Command A",

@@ -73,10 +73,25 @@ function shortcutLanguage(id) {
 function withoutTrailingPunctuation(text) {
   return text.replace(/[。.!！?？؟۔।።]+$/u, "");
 }
+// Workflows also accept these prefixes but their values are case-sensitive.
+// Whisper can write the greeting as a sentence, such as “Hey Opensky. Scroll down.”
+function withoutCommandPrefix(input) {
+  return input
+    .replace(/^(?:hey,?\s+)?open\s*sky[,.!]?\s+/i, "")
+    .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
+    .replace(/^please,?\s+/i, "");
+}
+function spoken(input) {
+  const text = withoutTrailingPunctuation(input.trim().toLowerCase())
+    .trim()
+    .replace(/\s+/g, " ");
+  return withoutCommandPrefix(text).replace(/,? please$/, "");
+}
+// Spanish puts a mark at both ends of an exclamation.
 function sentence(text) {
-  return withoutTrailingPunctuation(
-    text.replace(/\s+/gu, " ").trimEnd(),
-  ).trim();
+  return withoutTrailingPunctuation(text.replace(/\s+/gu, " ").trimEnd())
+    .replace(/^\s*¡/u, "")
+    .trim();
 }
 function normalize(text) {
   return sentence(
@@ -87,12 +102,17 @@ function normalize(text) {
       .replace(/[\u064B-\u0652\u0640]/gu, ""),
   );
 }
-// Match only the whole command. Keep every character inside the words.
-function spokenStop(text) {
-  return /^(?:stop(?: listening)?|停止(?:聆[听聽])?|(?:듣기 )?중지)$/u.test(
-    sentence(text.normalize("NFC").toLowerCase()),
-  );
-}
+// Match only the whole command, in any language, whichever one is selected. Keep
+// every character inside the words. The phrasebook leaves out words that also
+// mean “close it”, such as “বন্ধ করো”.
+const stopText = (text) =>
+  sentence(text.normalize("NFC").toLowerCase().replaceAll("’", "'"));
+const stops = new Set(
+  Object.values(phrases).flatMap(({ stop }) => [stop].flat().map(stopText)),
+);
+// Somebody in a hurry says it more than once.
+const once = (text) => text.replace(/^(\p{L}.*?)(?:[\s\p{P}]*\1)+$/u, "$1");
+const spokenStop = (text) => stops.has(once(stopText(spoken(text))));
 // Never fuzzy-match a transcript or treat a fragment of a request as an action.
 // Keep the phrasebook limited to scroll and opening two known applications.
 const shortcuts = new Map();
@@ -159,6 +179,9 @@ module.exports = {
   languageInstructions,
   languageCode,
   whisperLanguage,
+  once,
+  spoken,
+  withoutCommandPrefix,
   withoutTrailingPunctuation,
   spokenStop,
   quickCommand,

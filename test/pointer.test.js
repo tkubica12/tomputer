@@ -32,6 +32,22 @@ test("a click borrows the mouse and puts it back", async () => {
   ]);
 });
 
+test("a borrowed mouse can rest on the target for longer before the input", async () => {
+  const d = desk();
+  d.pointer.delay = async (ms) => d.log.push(["wait", ms]);
+  const act = () => d.log.push(["input"]);
+  await d.pointer.borrow(target, fine, act);
+  await d.pointer.borrow(target, fine, act, 100);
+  assert.deepEqual(
+    d.log.filter(([kind]) => kind !== "move"),
+    [["wait", 15], ["input"], ["wait", 30]].concat([
+      ["wait", 100],
+      ["input"],
+      ["wait", 30],
+    ]),
+  );
+});
+
 test("a moving hand doesn't stop the click, and keeps its movement", async () => {
   const d = desk({
     hand: (state) => (state.at = { x: state.at.x + 40, y: state.at.y - 5 }),
@@ -112,6 +128,25 @@ test("a failed click isn't repeated, and the mouse still goes back", async () =>
   assert.deepEqual(d.at, { x: 10, y: 20 });
 });
 
+test("a click that opened something still counts if the mouse can't go back", async () => {
+  const d = desk();
+  const { driver } = d.pointer;
+  const { move } = driver;
+  let clicks = 0;
+  driver.move = (p) => {
+    // An app that runs as administrator came to the front.
+    if (clicks) throw Error("Windows blocked input to this window.");
+    move(p);
+  };
+  await d.pointer.borrow(target, fine, () => clicks++);
+  assert.equal(clicks, 1);
+  // Without a click, it still says why.
+  await assert.rejects(
+    d.pointer.borrow(target, fine, () => {}),
+    /blocked input/,
+  );
+});
+
 test("Windows holds it on the target and always lets go", async () => {
   for (const fails of [false, true]) {
     const d = desk();
@@ -163,7 +198,7 @@ test("it waits for a drag to end, and gives up without touching the mouse", asyn
   assert.deepEqual(stuck.log, []);
 });
 
-test("it fades its pointer for a picture where Windows can't leave it out", async () => {
+function overlay(extra) {
   const log = [];
   const win = {
     isDestroyed: () => false,
@@ -171,23 +206,57 @@ test("it fades its pointer for a picture where Windows can't leave it out", asyn
   };
   const delay = async () => log.push("wait");
   const read = async () => (log.push("read"), "picture");
-  // Windows 11 and macOS leave the window out, so nothing flickers.
-  let unseen = new Unseen({ win, needed: false, showing: () => true, delay });
-  assert.equal(await unseen.read(read), "picture");
-  unseen = new Unseen({ win, needed: true, showing: () => false, delay });
-  assert.equal(await unseen.read(read), "picture");
-  assert.deepEqual(log.splice(0), ["read", "read"]);
+  const unseen = new Unseen({ win, showing: () => true, delay, ...extra });
+  return { log, read, unseen };
+}
 
-  unseen = new Unseen({ win, needed: true, showing: () => true, delay });
+test("it fades its pointer for a picture where Windows can't leave it out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const hidden = overlay({ leftOut: () => false, showing: () => false });
+  assert.equal(await hidden.unseen.read(hidden.read), "picture");
+  assert.deepEqual(hidden.log, ["read"]);
+
+  const { log, read, unseen } = overlay({ leftOut: () => false });
   assert.equal(await unseen.read(read), "picture");
-  assert.deepEqual(log.splice(0), [0, "wait", "read", 1]);
+  assert.deepEqual(log.splice(0), [0, "wait", "read"]);
+  // Pictures that follow soon don't blink and wait again.
+  t.mock.timers.tick(250);
+  await unseen.read(read);
+  t.mock.timers.tick(250);
+  assert.deepEqual(log.splice(0), ["read"]);
+  t.mock.timers.tick(50);
+  assert.deepEqual(log.splice(0), [1]);
   // It comes back after a failure, and only after the last of two pictures.
   const failed = unseen.read(() => Promise.reject(Error("no screen")));
   const other = unseen.read(read);
+  unseen.show();
   await assert.rejects(failed, /no screen/);
   await other;
-  assert.deepEqual(
-    log.filter((entry) => typeof entry === "number"),
-    [0, 1],
-  );
+  t.mock.timers.tick(300);
+  assert.deepEqual(log.splice(0), [0, "wait", "read", 1]);
+  // It's back at once when it moves or clicks, and the next picture waits.
+  await unseen.read(read);
+  unseen.show();
+  unseen.show();
+  t.mock.timers.tick(300);
+  await unseen.read(read);
+  assert.deepEqual(log.splice(0), [0, "wait", "read", 1, 0, "wait", "read"]);
+});
+
+test("a picture doesn't wait where Windows leaves the pointer out", async () => {
+  // Windows refuses for a hidden window. That was the answer Opensky kept, so
+  // each picture on Windows 11 took 120 ms longer than it had to.
+  let shown = false;
+  const { log, read, unseen } = overlay({
+    leftOut: () => shown,
+    showing: () => shown,
+  });
+  await unseen.read(read);
+  shown = true;
+  for (let i = 0; i < 3; i++) await unseen.read(read);
+  assert.deepEqual(log.splice(0), ["read", "read", "read", "read"]);
+  // Only a label that was up without the pointer has to leave first.
+  unseen.leave();
+  await unseen.read(read);
+  assert.deepEqual(log, ["wait", "read"]);
 });

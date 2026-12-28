@@ -11,6 +11,7 @@ const {
   waitForEnterRelease,
 } = require("./input-guard");
 const { normalizeShortcut } = require("./commands");
+const { macKeys } = require("./mac-keys");
 const mac = process.platform === "darwin";
 const keys = {
   enter: [36, 13],
@@ -59,8 +60,10 @@ function quartz() {
     point,
     "int",
   ]);
+  // The first distance has a place of its own. Apple silicon reads it from
+  // somewhere else than the optional ones after it.
   const wheel = lib.func(
-    "void *CGEventCreateScrollWheelEvent(void *, int, uint32_t, ...)",
+    "void *CGEventCreateScrollWheelEvent(void *, int, uint32_t, int32_t, ...)",
   );
   const keyboard = lib.func(
     "void *CGEventCreateKeyboardEvent(void *, uint16_t, bool)",
@@ -102,7 +105,10 @@ function quartz() {
           emit(e);
         }
     },
-    scroll: (dy) => emit(wheel(null, 0, 1, "int", -dy)),
+    scroll: (dy) => emit(wheel(null, 0, 1, -dy)),
+    // Where the last key of a shortcut is on this Mac's keyboard, and whether a
+    // digit needs Shift there.
+    ...macKeys(ffi),
     key(code, down, mask) {
       const e = keyboard(null, code, down);
       flags(e, mask);
@@ -122,6 +128,7 @@ function quartz() {
     },
   };
 }
+const blocked = "Windows blocked input to this window.";
 function windows() {
   const lib = ffi.load("user32.dll");
   const move = lib.func("int SetCursorPos(int, int)");
@@ -138,6 +145,14 @@ function windows() {
   const below = lib.func("void *GetWindow(void *, uint32_t)");
   const long = lib.func("int32_t GetWindowLongW(void *, int)");
   const owner = lib.func("uint32_t GetWindowThreadProcessId(void *, void *)");
+  const keyboardWindow = lib.func("int GetGUIThreadInfo(uint32_t, void *)");
+  const layout = lib.func("void *GetKeyboardLayout(uint32_t)");
+  // The same as a number, whose lowest part is the language.
+  const language = lib.func("uintptr_t GetKeyboardLayout(uint32_t)");
+  const scanCode = lib.func(
+    "uint32_t MapVirtualKeyExW(uint32_t, uint32_t, void *)",
+  );
+  const keyFor = lib.func("int16_t VkKeyScanExW(uint16_t, void *)");
   const visible = lib.func("int IsWindowVisible(void *)");
   const minimized = lib.func("int IsIconic(void *)");
   const classOf = lib.func("int GetClassNameW(void *, void *, int)");
@@ -145,6 +160,58 @@ function windows() {
   const held = countPresses(keyboard);
   const strokes = countStrokes(held);
   const metric = lib.func("int GetSystemMetrics(int)");
+  // POINT is passed by value, as one number.
+  const under = lib.func("void *WindowFromPoint(int64_t)");
+  const system = ffi.load("kernel32.dll");
+  const opened = system.func("void *OpenProcess(uint32_t, int, uint32_t)");
+  const close = system.func("int CloseHandle(void *)");
+  const security = ffi.load("advapi32.dll");
+  const tokenOf = security.func(
+    "int OpenProcessToken(void *, uint32_t, _Out_ void **)",
+  );
+  const tokenInfo = security.func(
+    "int GetTokenInformation(void *, int, void *, uint32_t, void *)",
+  );
+  // How much Windows allows a program (its integrity level), or null.
+  const rights = (pid) => {
+    const program = opened(0x1000 /* QUERY_LIMITED_INFORMATION */, 0, pid);
+    if (!program) return null;
+    const token = [null];
+    try {
+      if (!tokenOf(program, 8 /* QUERY */, token)) return null;
+      const label = Buffer.alloc(96),
+        size = Buffer.alloc(4);
+      if (!tokenInfo(token[0], 25 /* IntegrityLevel */, label, 96, size))
+        return null;
+      // The level is the last number of the answer.
+      const end = size.readUInt32LE();
+      return end >= 12 && end <= 96 ? label.readUInt32LE(end - 4) : null;
+    } finally {
+      if (token[0]) close(token[0]);
+      close(program);
+    }
+  };
+  const windowAt = ({ x, y }) =>
+    under(
+      BigInt.asIntN(64, (BigInt(y) << 32n) | BigInt.asUintN(32, BigInt(x))),
+    );
+  const own = rights(process.pid);
+  // Windows drops input for an app with more rights, such as one that runs as
+  // administrator, and still reports it as sent. While that app is in front,
+  // this goes for every other window too.
+  const mayUse = (...windows) => {
+    // The foreground and target can belong to the same app. Check it once
+    // here, but Windows can reuse its process ID before the next input.
+    let checked;
+    for (const window of windows) {
+      const id = Buffer.alloc(4);
+      if (own == null || !window || !owner(window, id)) continue;
+      const pid = id.readUInt32LE();
+      if (pid === checked) continue;
+      if (rights(pid) > own) throw Error(blocked);
+      checked = pid;
+    }
+  };
   const clip = lib.func("int ClipCursor(const void *)");
   const outer = lib.func("int GetWindowRect(void *, void *)");
   const attribute = ffi
@@ -192,21 +259,43 @@ function windows() {
     data.writeUInt32LE(data.length);
     if (handle && info(handle, data)) return data;
   }
+  // The box with the keyboard, if the app has a window for it.
+  const focused = () => {
+    const state = Buffer.alloc(72); // GUITHREADINFO
+    state.writeUInt32LE(state.length);
+    return keyboardWindow(0, state) && state.readBigUInt64LE(16);
+  };
+  // Is it a web page that gets the text? It can be inside another app's window.
+  const inBrowser = () =>
+    /^(?:Chrome_|Mozilla)/.test(className(focused() || active()));
+  const inputMethod = ffi
+    .load("imm32.dll")
+    .func("void *ImmGetDefaultIMEWnd(void *)");
+  const message = lib.func(
+    "intptr_t SendMessageTimeoutW(void *, uint32_t, uintptr_t, intptr_t, uint32_t, uint32_t, void *)",
+  );
   // Page Up through the arrows and Delete share scan codes with the keypad.
   // Without the extended flag, Num Lock makes Windows release Shift around them.
-  const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
-  // Browser apps use these extended scan codes to identify the arrow keys.
-  const arrows = { 37: 0x4b, 38: 0x48, 39: 0x4d, 40: 0x50 };
+  // The Windows key has only an extended code.
+  const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46, 91]);
+  // The keyboard of the box that gets the key. In Notepad, its window can still
+  // have another one.
+  const typedOn = () => layout(owner(focused() || active(), null));
+  // Web apps, games and remote desktops tell keys apart by their scan code. It
+  // depends on the keyboard.
+  const scan = (code) => scanCode(code, 0, typedOn()) & 0xff;
   function key(code, down, unicode = false) {
+    // A key that is down has to come up again, whatever is in front by then.
+    if (down) mayUse(active());
     const b = Buffer.alloc(40);
     b.writeUInt32LE(1);
     b.writeUInt16LE(unicode ? 0 : code, 8);
-    b.writeUInt16LE(unicode ? code : (arrows[code] ?? 0), 10);
+    b.writeUInt16LE(unicode ? code : scan(code), 10);
     b.writeUInt32LE(
       (unicode ? 4 : extended.has(code) ? 1 : 0) | (down ? 0 : 2),
       12,
     );
-    if (!send(1, b, 40)) throw Error("Windows blocked input to this window.");
+    if (!send(1, b, 40)) throw Error(blocked);
   }
   return {
     active,
@@ -352,7 +441,7 @@ function windows() {
     waitForApprovalRelease: (options) => waitForApprovalRelease(held, options),
     waitForEnterRelease: (options) => waitForEnterRelease(held, options),
     move: (p) => {
-      if (!move(p.x, p.y)) throw Error("Windows could not move the pointer.");
+      if (!move(p.x, p.y)) throw Error(blocked);
     },
     // Keep the pointer on one spot for a moment. A click goes wherever it is
     // when the app gets to it, and a hand on the mouse would move that.
@@ -368,9 +457,12 @@ function windows() {
     },
     // The click also carries its own position.
     click(p, button, count) {
-      const flag = button === "right" ? 8 : 2;
+      // With swapped mouse buttons, Windows also swaps what a program sends.
+      const swapped = !!metric(23 /* SWAPBUTTON */);
+      const flag = (button === "right") !== swapped ? 8 : 2;
       const area = [76, 77, 78, 79].map((index) => metric(index));
       const events = windowsClick(p, area, flag, count);
+      mayUse(active(), windowAt(p));
       // Confirm the actual borrowed pixel after the final asynchronous check.
       // A local command at the person's own pointer never borrows it.
       if (pinned) {
@@ -379,14 +471,57 @@ function windows() {
           throw Error("Paused · The target changed. Ask again.");
       }
       const size = events.length / 40;
-      if (send(size, events, 40) !== size)
-        throw Error("Windows blocked input to this window.");
+      if (send(size, events, 40) !== size) throw Error(blocked);
+      // Windows reports the button itself, whichever way they are swapped.
+      if (count > 1) held.twice(flag === 8 ? 2 : 1);
     },
-    scroll: (dy) => mouse(2048, 0, 0, -dy >>> 0, 0),
+    scroll(dy) {
+      mayUse(active(), windowAt(this.cursorPixels()));
+      mouse(2048, 0, 0, -dy >>> 0, 0);
+    },
     key: (code, down) => key(code, down),
+    // The usual key for / has # on a German keyboard, where / is Shift + 7. With
+    // Ctrl or another key held, keep the usual one. Many apps go by its code.
+    find(sign, usual, chord) {
+      if (chord.length > 1 || !/^[=,./[\]-]$/.test(sign)) return;
+      const found = keyFor(sign.charCodeAt(), typedOn());
+      const held = found >> 8;
+      // No key has it, or it needs something other than Shift, Ctrl and Alt.
+      if (held < 0 || held > 7) return;
+      return {
+        place: found & 0xff,
+        shift: !!(held & 1),
+        ctrl: !!(held & 2),
+        alt: !!(held & 4),
+      };
+    },
+    // The input methods for Japanese and for Chinese in Taiwan take their own
+    // characters for the start of a word, also from another program. Enter would
+    // then only confirm the word and send nothing. Switch one that's on off for
+    // the text, and return how to switch it on again. Others leave it alone.
+    literal() {
+      const window = focused() || active();
+      const keyboard = BigInt(language(owner(window, null)));
+      if (![0x411n, 0x404n].includes(keyboard & 0xffffn)) return;
+      const ime = inputMethod(window);
+      const ask = (what, value) => {
+        const answer = Buffer.alloc(8);
+        // WM_IME_CONTROL. Don't wait for an app that hangs.
+        message(ime, 0x283, what, value, 2, 100, answer);
+        return answer.readUInt32LE();
+      };
+      if (!ime || !ask(5 /* GETOPENSTATUS */, 0)) return;
+      ask(6 /* SETOPENSTATUS */, 0);
+      return () => ask(6, 1);
+    },
     type(value) {
       for (let i = 0; i < value.length; i++)
-        for (const down of [true, false]) key(value.charCodeAt(i), down, true);
+        // Browsers and apps built like one ignore this character. Return alone
+        // could send a message before the rest of it is there.
+        if (value[i] === "\n" && inBrowser()) driver.press("shift+enter");
+        else
+          for (const down of [true, false])
+            key(value.charCodeAt(i), down, true);
     },
   };
 }
@@ -409,13 +544,19 @@ driver.press = (value) => {
     )
   )
     throw Error("Unsupported shortcut");
+  const last = chord.at(-1);
+  const found = driver.find?.(last, keys[last][0], chord);
+  for (const k of ["ctrl", "alt", "shift"])
+    if (found?.[k] && !chord.includes(k)) chord.splice(-1, 0, k);
+  const code = (k) =>
+    found && k === last ? found.place : keys[k][mac ? 0 : 1];
   let mask = 0;
   const held = [];
   let releaseError;
   try {
     for (const k of chord) {
       const flags = mask | (modifiers[k] || 0);
-      driver.key(keys[k][mac ? 0 : 1], true, flags);
+      driver.key(code(k), true, flags);
       mask = flags;
       held.unshift(k);
     }
@@ -423,7 +564,7 @@ driver.press = (value) => {
     for (const k of held) {
       mask &= ~(modifiers[k] || 0);
       try {
-        driver.key(keys[k][mac ? 0 : 1], false, mask);
+        driver.key(code(k), false, mask);
       } catch (error) {
         // Attempt every remaining release without masking a failed press.
         releaseError ??= error;
