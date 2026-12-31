@@ -107,6 +107,8 @@ test("the person's own Codex servers and instructions stay out of Opensky", asyn
   });
   // null would bring back the ones in their settings.
   assert.equal(p.developerInstructions, "");
+  // Codex still sends the person's AGENTS.md, right before their request.
+  assert.match(p.baseInstructions, /“AGENTS\.md instructions”.*Ignore it\./);
   bot.close();
 });
 test("an older Codex starts without the setting it doesn't know", async () => {
@@ -352,7 +354,7 @@ test("ChatGPT can inspect a region without input and acts on the new full frame"
   bot.close();
 });
 
-test("ChatGPT can correct a close-up that isn’t possible, but not twice in a row", async () => {
+test("ChatGPT can correct a close-up that isn’t possible, and then goes on without", async () => {
   const full = screenshot("blue");
   const region = { x: 300, y: 200, w: 150, h: 100 };
   const zoom = { action: "zoom", ...region, effect: "none" };
@@ -373,7 +375,12 @@ test("ChatGPT can correct a close-up that isn’t possible, but not twice in a r
   await bot.receive(desktopCall(2, zoom));
   assert.deepEqual(zooms, [region]);
   await bot.receive(desktopCall(3, zoom));
-  await assert.rejects(bot.receive(desktopCall(4, zoom)), /Invalid region/);
+  await bot.receive(desktopCall(4, zoom));
+  const [said, shown] = bot.server.messages.at(-1).result.contentItems;
+  assert.match(said.text, /^Nothing ran.*no close-ups left/s);
+  assert.equal(shown.imageUrl, full);
+  await bot.receive(desktopCall(5, zoom));
+  await assert.rejects(bot.receive(desktopCall(6, zoom)), /Invalid region/);
   assert.deepEqual(zooms, [region]);
   assert.deepEqual(events, []);
   bot.close();

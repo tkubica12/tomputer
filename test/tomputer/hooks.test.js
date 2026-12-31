@@ -51,7 +51,15 @@ test("upstream names the renderer overlays rely on still exist", () => {
   const setup = read("setup.js");
   assert.match(setup, /^const screens = \{\n {2}welcome\(\) \{/m);
   assert.match(setup, /^ {2}ai\(\) \{/m);
-  for (const name of ["copy", "link", "primary", "foot", "show", "after"])
+  for (const name of [
+    "copy",
+    "link",
+    "primary",
+    "foot",
+    "show",
+    "after",
+    "freshEnter",
+  ])
     assert.match(
       setup,
       new RegExp(`^(?:const|function) ${name}\\b`, "m"),
@@ -60,6 +68,9 @@ test("upstream names the renderer overlays rely on still exist", () => {
   assert.match(setup, /^let prefs,\n {2}step = "welcome"/m);
   assert.match(setup, /^ {2}token = 0,$/m);
   const settings = read("settings.js");
+  assert.match(settings, /^const askNames = \{/m);
+  assert.match(settings, /tr\(askNames\.neverDetail\)/);
+  assert.match(settings, /: askNames\.stopTip/);
   assert.match(settings, /^const set = async/m);
   assert.match(settings, /^const attempt = /m);
   assert.match(settings, /^ {2}ai\(\) \{/m);
@@ -95,6 +106,14 @@ test("the main process and preload keep their marked hooks", () => {
     /if \(provider\(\) === "foundry"\)\s+return false; \/\/ tomputer: never use cloud speech for approvals/,
   );
   assert.match(main, /tomputer\.deployments\(config\)/);
+  assert.match(main, /tomputer\.models\(config\)\[provider\(\)\]/);
+  assert.doesNotMatch(main, /\bmodelSettings\(/);
+  assert.match(
+    main,
+    /function waits\(\) \{\s+return \(\s+provider\(\) !== "foundry"/,
+  );
+  assert.doesNotMatch(read("preload.js"), /"(?:wake|naming)"/);
+  assert.match(main, /askLess\(saved\)/);
   assert.match(main, /config = tomputer\.preferences\(config\)/);
   assert.match(main, /if \(tomputer\.localModels\) packagedWhisper\(\)/);
   assert.doesNotMatch(main, /\bavailableKey\(/);
@@ -103,6 +122,20 @@ test("the main process and preload keep their marked hooks", () => {
   assert.match(read("setup-preload.js"), /"foundry", \/\/ tomputer/);
   // Setup opens on the step the Foundry screen replaces.
   assert.match(read("setup-window.js"), /^ {2}"ai",$/m);
+});
+
+test("local review and still capture keep their safety hooks", () => {
+  const guard = read("controls/guard.js");
+  assert.match(guard, /hand: consent \|\| needsHand\(step, kind, item\)/);
+  assert.match(guard, /strict: needsNumber\(step, kind\)/);
+  assert.match(read("controls/review.js"), /if \(words\.spoken\)/);
+  assert.equal(
+    typeof require("../../app/windows-capture").capturesOff,
+    "function",
+  );
+  const main = read("main.js");
+  assert.match(main, /windowOnly\.active \|\| capturesOff\(\)/);
+  assert.match(main, /token !== epoch \|\| version !== releases/);
 });
 
 test("live comparisons can still read upstream usage, language and timing", () => {
@@ -119,10 +152,13 @@ test("voice and Decision keep final transcription, desktop binding and playback 
   assert.match(bar, /if \(!playback\?\.muted\) sky\.send\("audio", data\)/);
   assert.match(bar, /playback\?\.stop\(\)/);
   assert.match(bar, /^function reset\(\) \{/m);
+  assert.match(bar, /prefs\?\.provider === "foundry"\) return closeEar\(\)/);
   assert.match(bar, /new AudioContext\(\{ sampleRate: rate \}\)/);
   const chat = read("chat-completions.js");
   assert.match(chat, /this\.finalTranscript\(audio, turn\.signal\)/);
   assert.match(chat, /this\.readAloud\?\.\(answer, turn\.signal\)/);
+  assert.match(chat, /await this\.done\(answer\)/);
+  assert.match(read("openai.js"), /!completed\(event\)/);
   assert.match(chat, /this\.workflow\?\.\(text\)/);
   assert.match(chat, /!i && this\.screenCheck\?\.\(text, url, turn\.signal\)/);
   assert.match(read("main.js"), /displayVersion: \(\) => displayVersion/);
@@ -132,4 +168,5 @@ test("voice and Decision keep final transcription, desktop binding and playback 
   assert.match(live, /this\.refused\?\.\(res\.statusCode\)/);
   assert.match(live, /this\.bind \? this\.invoke\(steps\)/);
   assert.match(live, /this\.generation\+\+/);
+  assert.match(live, /return this\.done\(/);
 });

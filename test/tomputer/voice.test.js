@@ -42,18 +42,38 @@ const options = {
   done: () => true,
 };
 
+test("loading a manual-only profile does not add a wake setting or change setup progress", () => {
+  const saved = {
+    ...profile,
+    ...main.options({}),
+    foundryVoice: "mai",
+    voice: true,
+    autoListen: false,
+    localVoice: false,
+    reviewMode: "all",
+    setupStep: "welcome",
+    onboarded: false,
+  };
+  assert.deepEqual(main.preferences(structuredClone(saved)), saved);
+});
+
 test("only explicit Foundry modes enable the microphone and typing never uses them", () => {
   const config = main.preferences({
     ...profile,
     voice: true,
     localVoice: true,
     autoListen: true,
+    wake: true,
     shareControls: true,
     reviewMode: "never",
   });
   assert.equal(config.voice, false);
+  assert.equal(config.wake, false);
   assert.throws(() => main.client(config, true), /voice/i);
   assert.throws(() => main.check("set", ["autoListen"], true), /setting/);
+  for (const name of ["autoListen", "wake"])
+    for (const value of [true, 1, "true"])
+      assert.throws(() => main.check("set", name, value), /Voice/);
   assert.throws(() => main.option({}, "foundryVoice", "mai"), /first/);
   for (const [name, value] of [
     ["foundryVoice", "openai"],
@@ -69,6 +89,7 @@ test("only explicit Foundry modes enable the microphone and typing never uses th
     assert.equal(main.client(on, true), Client);
     assert.equal(main.client(on, false), Foundry);
     assert.equal(on.autoListen, false);
+    assert.equal(on.wake, false);
     assert.equal(on.localVoice, false);
     assert.equal(on.shareControls, false);
     assert.equal(on.reviewMode, "matters");
@@ -255,7 +276,7 @@ test("only a finished utterance reaches MAI, then the checked chat model and esc
 });
 
 test("Stop before transcription, an empty clip or a rejected reply cannot start another step", async () => {
-  for (const mode of ["stop", "missed", "veto", "interrupt"]) {
+  for (const mode of ["stop", "missed", "veto", "late", "interrupt"]) {
     const pending = Promise.withResolvers();
     let frames = 0,
       requests = 0,
@@ -269,7 +290,8 @@ test("Stop before transcription, an empty clip or a rejected reply cannot start 
           return "synthetic";
         },
         missed: () => missed++,
-        done: () => mode !== "veto",
+        done: () =>
+          mode === "late" ? Promise.resolve(false) : mode !== "veto",
       },
       async () => {
         requests++;
@@ -299,7 +321,10 @@ test("Stop before transcription, an empty clip or a rejected reply cannot start 
     await tick();
     assert.equal(frames, ["stop", "missed"].includes(mode) ? 0 : 1);
     assert.equal(missed, mode === "missed" ? 1 : 0);
-    assert.equal(requests, { stop: 1, missed: 1, veto: 2, interrupt: 3 }[mode]);
+    assert.equal(
+      requests,
+      { stop: 1, missed: 1, veto: 2, late: 2, interrupt: 3 }[mode],
+    );
     client.close();
   }
 });
@@ -416,6 +441,7 @@ test("Realtime posts audio only to this resource, and plays only a completed cur
   assert.equal(client.ws.init.followRedirects, false);
   for (const interrupted of [true, false]) {
     const response = await start(client);
+    await client.receive({ type: "response.failed", response_id: "earlier" });
     await client.receive({
       type: "response.output_audio.delta",
       response_id: response.id,
@@ -437,6 +463,116 @@ test("Realtime posts audio only to this resource, and plays only a completed cur
   assert.deepEqual(played, [Buffer.from([1, 2])]);
   assert(!JSON.stringify(client.ws.sent).includes("synthetic-token"));
   client.close();
+});
+
+test("Realtime discards audio and actions from failed, incomplete or refused replies", async () => {
+  const call = {
+    type: "function_call",
+    name: "desktop",
+    call_id: "id",
+    status: "completed",
+    arguments: JSON.stringify({
+      steps: [{ action: "scroll", effect: "none", dy: 200 }],
+    }),
+  };
+  const error = { code: 401, message: "private diagnostic" };
+  for (const [type, failure] of [
+    ["response.failed", { error, metadata: undefined }],
+    ["response.incomplete", {}],
+    ["response.canceled", {}],
+    ["response.cancelled", {}],
+    ["response.failed", { id: undefined }],
+    ["response.done", { status: "failed", status_details: { error } }],
+    ["response.done", { status: "incomplete" }],
+    ["response.done", { status: "cancelled" }],
+    ["response.done", { status_details: { error } }],
+    [
+      "response.done",
+      { status_details: { type: "cancelled", reason: "turn_detected" } },
+    ],
+    [
+      "response.done",
+      { output: [call, { type: "message", status: "failed" }] },
+    ],
+    [
+      "response.done",
+      {
+        output: [
+          call,
+          { type: "message", content: [{ type: "refusal", refusal: "No" }] },
+        ],
+      },
+    ],
+  ]) {
+    const actions = [],
+      played = [],
+      errors = [];
+    const client = new FoundryRealtime(
+      null,
+      {
+        ...options,
+        bind: () => (steps) => actions.push(steps),
+        play: (audio) => played.push(audio),
+        error: (message) => errors.push(message),
+      },
+      Socket,
+    );
+    await client.voiceReady();
+    const response = await start(client);
+    const send = (event) => client.ws.emit("message", JSON.stringify(event));
+    send({
+      type: "response.output_audio.delta",
+      response_id: response.id,
+      delta: "AQI=",
+    });
+    send({
+      type: "response.output_item.done",
+      response_id: response.id,
+      item: call,
+    });
+    send({ type, response: { ...response, output: [call], ...failure } });
+    send({ type: "response.done", response: { ...response, output: [call] } });
+    await tick();
+    assert.deepEqual(actions, []);
+    assert.deepEqual(played, []);
+    assert.equal(errors.length, 1);
+    assert.doesNotMatch(errors[0], /private diagnostic|API key/);
+    assert.equal(client.ws.readyState, 3);
+  }
+});
+
+test("Realtime waits for a late screen check and drops interrupted or vetoed speech", async () => {
+  for (const mode of ["allow", "veto", "interrupt", "stop"]) {
+    const check = Promise.withResolvers();
+    const plays = [];
+    const client = new FoundryRealtime(
+      null,
+      {
+        ...options,
+        done: () => check.promise,
+        play: (audio) => plays.push(audio),
+      },
+      Socket,
+    );
+    await client.voiceReady();
+    const response = await start(client);
+    await client.receive({
+      type: "response.output_audio.delta",
+      response_id: response.id,
+      delta: "AQI=",
+    });
+    const finishing = client.receive({
+      type: "response.done",
+      response: { ...response, output: [] },
+    });
+    assert.deepEqual(plays, []);
+    if (mode === "interrupt") client.interrupt();
+    if (mode === "stop") client.close();
+    check.resolve(mode !== "veto");
+    await finishing;
+    assert.deepEqual(plays, mode === "allow" ? [Buffer.from([1, 2])] : []);
+    client.close();
+  }
 });
 
 test("Realtime cannot play a tool turn or bypass a refused screen-bound action", async () => {

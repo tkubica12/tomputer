@@ -486,7 +486,7 @@ test(
 
 // Only its small parts that need no window, called from another program.
 test(
-  "the Windows helper refuses impossible places",
+  "the Windows helper checks places and gives a slow window time to list buttons",
   { skip: process.platform !== "win32" },
   (t) => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-helper-"));
@@ -497,13 +497,27 @@ test(
       at("check.cs"),
       // Also where Windows writes a comma in numbers, as in Brazil or Germany.
       `using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.Serialization;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 static class Check {
   static void Main() {
     Thread.CurrentThread.CurrentCulture = new CultureInfo("pt-BR", false);
+    // Skip the native constructor. With no walker there are no children.
+    // A slow start must not truncate the walk before its first lookup.
+    var type = typeof(ActiveWindow);
+    var view = (ActiveWindow)FormatterServices.GetUninitializedObject(type);
+    view.controls = new System.Collections.Generic.List<ControlInfo>();
+    const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+    type.GetField("remaining", fields).SetValue(view, 512);
+    type.GetField("timer", fields).SetValue(view, Stopwatch.StartNew());
+    Thread.Sleep(650);
+    view.Walk(false);
+    Console.WriteLine(view.truncated);
     Console.WriteLine(0.5.ToString());
     foreach (var box in new[] {
       new Rect(-279.5, 50, 101, 37), Rect.Empty, new Rect(0, 0, 0.5, 9),
@@ -532,12 +546,14 @@ static class Check {
       { encoding: "utf8", windowsHide: true },
     );
     assert.equal(built.status, 0, built.stdout);
-    const { stdout } = spawnSync(at("check.exe"), [], {
+    const { stdout, status } = spawnSync(at("check.exe"), [], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 15_000,
     });
-    const [half, place, ...others] = stdout.trim().split(/\r?\n/);
+    assert.equal(status, 0);
+    const [truncated, half, place, ...others] = stdout.trim().split(/\r?\n/);
+    assert.equal(truncated, "False");
     assert.equal(half, "0,5");
     assert.deepEqual(JSON.parse(place), {
       id: null,
@@ -585,9 +601,9 @@ test("Windows cannot proceed after cancellation during an async check", async ()
 });
 
 // The helper that says where keys go. It stays ready between questions.
-function keys(idle) {
+function keys(idle, startup) {
   const children = [];
-  const adapter = createKeys((file, args, options) => {
+  const start = (file, args, options) => {
     const child = new EventEmitter();
     Object.assign(child, { exitCode: null, file, args, options, asked: [] });
     child.stdin = new PassThrough();
@@ -602,8 +618,8 @@ function keys(idle) {
       child.stdout.write(JSON.stringify({ id, focus }) + "\r\n");
     children.push(child);
     return child;
-  }, idle);
-  return { adapter, children };
+  };
+  return { adapter: createKeys(start, idle, startup), children };
 }
 const turn = () => new Promise(setImmediate);
 const focus = {
@@ -958,7 +974,29 @@ test(
   },
 );
 
-test("Windows stops starting a helper that never answers", async () => {
+test("a Windows reader timeout leaves the startup failure count unchanged", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const startup = { failures: 2 };
+  const { adapter, children } = keys(undefined, startup);
+  t.after(() => adapter.dispose());
+  const first = adapter.warm();
+  t.mock.timers.tick(30_000);
+  assert.equal(await first, false);
+  assert.equal(children[0].killed, true);
+  assert.equal(startup.failures, 2);
+
+  const next = adapter.warm();
+  assert.equal(children.length, 2);
+  // The old process may only report its exit after the next one starts.
+  children[0].emit("error", Error("closed"));
+  children[0].emit("close", 1);
+  assert.equal(startup.failures, 2);
+  children[1].answer(null);
+  assert.equal(await next, true);
+  assert.equal(startup.failures, 0);
+});
+
+test("Windows stops starting a helper that repeatedly fails to launch", async () => {
   const { adapter, children } = keys();
   for (let i = 0; i < 20; i++) {
     assert.equal(await adapter.focus(), null);

@@ -154,9 +154,6 @@ jobs:
             github.event.pull_request.head.repo.full_name == github.repository &&
             contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)))
         run: node scripts/check-mac-launch.js dist/mac*/Opensky.app
-      - name: Build a local speech server for the Linux tests
-        if: runner.os == 'Linux'
-        run: npm run whisper -- --test-linux
       - name: Test speech recognition and a spoken multi-step desktop task
         if: github.repository == 'saadkamal/opensky' # tomputer: no local model servers
         shell: bash
@@ -164,7 +161,7 @@ jobs:
           case "$RUNNER_OS" in
             macOS) folder=(dist/mac*/Opensky.app/Contents/Resources/whisper) ;;
             Windows) folder=(dist/win-unpacked/resources/whisper) ;;
-            Linux) folder=(vendor/whisper/linux-*) ;;
+            Linux) folder=(dist/linux-unpacked/resources/whisper) ;;
           esac
           npm run test:whisper -- "${folder[0]}"
           if [ "$RUNNER_OS" = Linux ]; then

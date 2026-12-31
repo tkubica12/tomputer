@@ -23,7 +23,7 @@ const geometry = {
 };
 const user32 = {
   func: (signature) =>
-    /GetCursorPos|MonitorFromRect|GetMonitorInfoW|GetSystemMetrics|ClipCursor|GetWindowRect|DwmGet|IsWindowVisible|IsIconic|GetClassNameW|GetTopWindow|GetWindow\(|GetWindowLongW|GetWindowThreadProcessId|GetKeyboardLayout|MapVirtualKeyExW|VkKeyScanExW|GetGUIThreadInfo|ImmGetDefaultIMEWnd|SendMessageTimeoutW/.test(
+    /GetCursorPos|MonitorFromRect|GetMonitorInfoW|GetSystemMetrics|ClipCursor|GetWindowRect|DwmGet|IsWindowVisible|IsIconic|GetClassNameW|GetTopWindow|GetWindow\(|GetWindowLongW|GetWindowThreadProcessId|GetKeyboardLayout|MapVirtualKeyExW|VkKeyScanExW|GetGUIThreadInfo|ImmGetDefaultIMEWnd|SendMessageTimeoutW|ShowWindow/.test(
       signature,
     )
       ? (...args) => geometry[signature.match(/\w+(?=\()/)[0]](...args)
@@ -46,6 +46,13 @@ const events = () =>
   sent
     .splice(0)
     .map((b) => ({ vk: b.readUInt16LE(8), flags: b.readUInt32LE(12) }));
+
+test("a window can get small without giving the keyboard to the one behind it", () => {
+  const asked = [];
+  geometry.ShowWindow = (...args) => asked.push(args);
+  driver.shrink(5n);
+  assert.deepEqual(asked, [[5n, 7]]); // SW_SHOWMINNOACTIVE
+});
 
 test("the taskbar and its icons are never a window to go back to, nor one that closed", (t) => {
   let name = "";
@@ -143,7 +150,17 @@ test("without a window to go back to, it's the one people see on top", (t) => {
     return at(window).name.length;
   });
   assert.equal(driver.latest(), 10n);
-  // Only the desktop is left.
+  // The taskbar and its hidden icons can be in front without the topmost flag.
+  for (const name of [
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "NotifyIconOverflowWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+  ]) {
+    windows[0] = { name };
+    assert.equal(driver.latest(), 10n, name);
+  }
+  // No app is left to give the keyboard to.
   windows.splice(9, 2);
   assert.equal(driver.latest(), null);
 });

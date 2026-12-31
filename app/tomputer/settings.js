@@ -2,6 +2,11 @@
 // The upstream ways stay in settings.js, unused.
 // test/tomputer/hooks.test.js checks that the names used here still exist.
 {
+  Object.assign(askNames, {
+    never: "Required checks only",
+    neverDetail: "Still asks before accepting cookies or giving access.",
+    stopTip: "Press Stop or Esc at any time.",
+  });
   const typing = () =>
     section("language", tr("Typing language"), languageName(prefs.language));
   const pick = (name) => attempt((value) => set(name, value));

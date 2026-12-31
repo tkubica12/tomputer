@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("sky", {
         "hide",
         "result",
         "audio",
+        // tomputer: no wake audio or voice navigation of Settings.
         "command",
         "next",
         "warm",

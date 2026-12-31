@@ -1,6 +1,6 @@
 const { Readable } = require("node:stream");
 const { ProxiedSocket } = require("./proxy");
-const { refusal } = require("./chat-stream");
+const { refusal, failureStatus } = require("./chat-stream");
 const { openaiLocationError } = require("./trouble");
 const { untrusted } = require("./certificates");
 const {
@@ -60,6 +60,19 @@ function refused(status) {
       429: "OpenAI rate limit or quota reached. Check your usage and try again.",
     }[status] || "OpenAI Realtime refused the connection."
   );
+}
+
+// After the connection opens, the service can report the same failures in
+// an error event or in the final response. Keep its own wording private.
+function requestFailure(error) {
+  const location = openaiLocationError(error?.code);
+  if (location) return location;
+  const status = failureStatus(error);
+  if (status === 401 || status === 403) return refused(status);
+  if (status === 402 || status === 429) return refused(429);
+  if (error?.type === "server_error" || (status >= 500 && status < 600))
+    return refused(500);
+  return "Response interrupted.";
 }
 
 class Live {
@@ -278,6 +291,7 @@ class Live {
     try {
       const result = await (this.bind ? this.invoke(steps) : this.act(steps));
       if (this.closed || g !== this.generation) return;
+      if (/\bnot sent\b/i.test(result)) this.partly = g;
       this.report(call, result || "Executed");
     } catch (error) {
       if (!this.closed && g === this.generation) throw error;
@@ -287,7 +301,7 @@ class Live {
     switch (e.type) {
       case "error":
         if (e.error?.code !== "response_cancel_not_active")
-          this.fail(e.error?.message || "OpenAI Realtime request failed.");
+          this.fail(this.say(requestFailure(e.error)));
         break;
       case "input_audio_buffer.speech_started":
         this.interrupt();
@@ -366,8 +380,7 @@ class Live {
         this.pending = false;
         if (e.response.status !== "completed")
           throw Error(
-            e.response.status_details?.error?.message ||
-              "Response interrupted.",
+            this.say(requestFailure(e.response.status_details?.error)),
           );
         if (
           !Array.isArray(e.response.output) ||
@@ -417,12 +430,17 @@ class Live {
         }
         if (!calls.length) {
           this.invoke = null;
-          // Silence after a plan that didn't run doesn't mean that it's done.
-          const paused = this.corrected === g && !this.reply.trim();
-          this.done(paused ? "Paused. Ask to continue." : this.reply || "Done");
-          return;
+          // A rejected plan or a click held for a new picture is still missing.
+          const unfinished = this.corrected === g || this.partly === g;
+          const paused = unfinished && !this.reply.trim();
+          // tomputer: a late screen check can veto speech asynchronously.
+          return this.done(
+            paused ? "Paused. Ask to continue." : this.reply || "Done",
+          );
         }
         this.corrected = wrong && g;
+        // Only the first call can use this picture.
+        this.partly = this.bind && calls.length > 1 ? g : null;
         if (++this.rounds > maxRounds) throw Error(longPause);
         for (const [i, call] of calls.entries()) {
           if (wrong || (this.bind && i > 0)) {

@@ -296,7 +296,7 @@ jobs:
           sudo -n apt-get install -y --no-install-recommends libfuse2
           cd "$RUNNER_TEMP/downloads"
           bash "$GITHUB_WORKSPACE/scripts/verify-linux-launch.sh" "${TAG#v}"
-      - name: Compare both Linux apps with the checkout and test voice with a local server
+      - name: Compare both Linux apps with the checkout and test their voice
         if: env.CHECK_RELEASE == 'true' && runner.environment == 'github-hosted'
         env:
           TAG: ${{ inputs.tag || github.event.release.tag_name }}

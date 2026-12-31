@@ -8,6 +8,7 @@ const {
 } = require("./chat-stream");
 const { googleLocationError, openaiLocationError } = require("./trouble");
 const { desktopTool } = require("./zoom");
+const { completed } = require("./tomputer/reply"); // tomputer: shared with Realtime
 
 // OpenAI's current models only call tools through the Responses API. The rest
 // of a request is the same as for the other services, so translate both ways.
@@ -52,6 +53,7 @@ async function readResponse(response, signal, onText, label = "the model") {
     ? wholeResponse(response, signal)
     : events(response.body, signal);
   for await (const event of parts) {
+    signal?.throwIfAborted();
     if (event?.type === "response.output_text.delta") {
       if (typeof event.delta !== "string") break;
       text += event.delta;
@@ -63,16 +65,21 @@ async function readResponse(response, signal, onText, label = "the model") {
     )
       throw cutOffReply();
     if (
-      ["response.failed", "response.incomplete", "error"].includes(event?.type)
+      [
+        "response.failed",
+        "response.incomplete",
+        "response.cancelled",
+        "response.canceled",
+        "error",
+      ].includes(event?.type) // tomputer: cancellation is terminal too
     ) {
       checkFailure(label, event.response?.error ?? event.error ?? event);
       throw Error("The model stream failed.");
     }
     if (event?.type !== "response.completed") continue;
-    const output = event.response?.output;
-    if (event.response?.status !== "completed" || !Array.isArray(output)) break;
+    if (!completed(event)) break; // tomputer: reject mixed failure and tool output
+    const output = event.response.output;
     const calls = output.filter((item) => item?.type === "function_call");
-    if (calls.some((call) => call.status && call.status !== "completed")) break;
     const parts = output
       .filter((item) => item?.type === "message")
       .flatMap((item) => (Array.isArray(item.content) ? item.content : []));
@@ -103,8 +110,8 @@ async function readResponse(response, signal, onText, label = "the model") {
 class OpenAI extends WhisperGateway {
   static label = "OpenAI";
   static endpoint = "https://api.openai.com/v1/responses";
-  payload(messages, dialogue) {
-    const { name, description, parameters } = desktopTool(this);
+  payload(messages, dialogue, closeups) {
+    const { name, description, parameters } = desktopTool(this, closeups);
     return {
       model: this.model,
       stream: !this.whole,

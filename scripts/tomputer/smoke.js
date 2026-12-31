@@ -16,7 +16,17 @@ const { setTimeout: wait } = require("node:timers/promises");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tomputer-test-"));
 app.setPath("userData", dir);
 app.commandLine.appendSwitch("mute-audio");
+app.commandLine.appendSwitch("use-fake-device-for-media-stream");
 desktopCapturer.getSources = assert.fail;
+const refused = new Set();
+// Even a broken automatic-start guard must not open a real Realtime socket.
+require("ws");
+require.cache[require.resolve("ws")].exports = class {
+  constructor() {
+    refused.add("WebSocket");
+    throw Error("No sockets in this test.");
+  }
+};
 for (const action of ["click", "press", "type", "scroll", "focus"])
   require("../../app/native")[action] = assert.fail;
 require("../../app/controls/platform").platformAccess = () => ({ close() {} });
@@ -41,6 +51,7 @@ fs.writeFileSync(
     models: { here: "qwen3-vl-2b" },
     voice: true,
     autoListen: true,
+    wake: true,
     localVoice: true,
     reviewMode: "never",
     shareControls: true,
@@ -68,7 +79,6 @@ require("../../app/tomputer/foundry").configure({
 // A synthetic Foundry resource. Luna answers as if it couldn't see.
 const asked = [];
 let clips = 0;
-const refused = new Set();
 const reply = (text) =>
   new Response(
     [
@@ -187,6 +197,8 @@ app
     assert.equal(initial.voice, false);
     assert.equal(initial.maiDecision, false);
     assert.equal(initial.autoListen, false);
+    assert.equal(initial.wake, false);
+    assert.equal(initial.waits, false);
     assert.equal(initial.packagedVoice, false);
     assert.equal(initial.shareControls, false);
     assert.equal(initial.reviewMode, "matters");
@@ -195,6 +207,7 @@ app
     for (const args of [
       ["set", "voice", true],
       ["set", "autoListen", true],
+      ["set", "wake", true],
       ["set", "localVoice", true],
       ["setup", "listen"],
       ["setup", "checkWhisper"],
@@ -253,7 +266,11 @@ app
       "the address from the environment",
     );
     assert.equal(await setup('$("next").textContent'), "Connect");
-    await setup('$("next").click(), 0');
+    const enter = (repeat) =>
+      setup(`view.querySelector(".field").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", repeat: ${repeat}, bubbles: true, cancelable: true })
+    )`);
+    await enter(false);
     await until(
       () => setup('view.innerText.includes("Signed in as sam@example.com")'),
       "the sign-in",
@@ -277,6 +294,8 @@ app
       "The token must not reach the window",
     );
     assert.equal(await setup('$("next").textContent'), "Continue");
+    assert.equal(await enter(true), false, "a held Enter must not save");
+    assert.equal(await setup('$("next").disabled'), false);
     await picture(find("setup"), "foundry");
     assert.equal(JSON.parse(preferences()).foundry, undefined);
     await assert.rejects(
@@ -303,6 +322,18 @@ app
     const bar = find("bar");
     const run = (code) => bar.webContents.executeJavaScript(code, true);
     await until(() => run("typeof openSettings === 'function'"), "the bar");
+    await run(`window.synthetic = { starts: 0, shares: 0 };
+      Object.defineProperties(navigator.mediaDevices, {
+        getUserMedia: {value: async () => {
+          synthetic.starts++;
+          if (!synthetic.destination) throw Error("Unexpected microphone request.");
+          return synthetic.destination.stream;
+        }},
+        getDisplayMedia: {value: async () => {
+          synthetic.shares++;
+          throw Error("No displays in this test.");
+        }},
+      }); 0`);
     await run('sky.invoke("settings").then(applyPrefs)');
     assert.equal(await run('sky.invoke("voice")'), undefined);
     assert.equal(await run('$("go").hidden'), true);
@@ -312,6 +343,13 @@ app
       await run('!!$("settings").querySelector("[data-page=voice]")'),
       true,
     );
+    await run('openSettings("ask")');
+    const review = await run('$("settings").innerText');
+    assert.match(review, /Required checks only/);
+    assert.match(review, /cookies/);
+    assert.match(review, /Stop or Esc/);
+    assert.doesNotMatch(review, /without checking|say or press Stop/);
+    await picture(bar, "approval");
     await run('openSettings("voice")');
     assert.equal(
       await run('!!$("settings").querySelector("[data-page=language]")'),
@@ -329,6 +367,15 @@ app
     await run('$("settings").querySelectorAll(".mds button")[1].click()');
     await until(() => run('prefs.foundryVoice === "mai"'), "MAI mode");
     assert.equal(await run("prefs.autoListen || voice"), false);
+    assert.doesNotMatch(
+      await run('$("settings").innerText'),
+      /Hey Opensky|Start listening when/,
+    );
+    for (const setting of ["autoListen", "wake"])
+      await assert.rejects(
+        run(`sky.invoke("set", "${setting}", true)`),
+        /Voice/,
+      );
     assert.equal(
       await run('$("settings").innerText.includes("Microsoft Foundry")'),
       true,
@@ -349,14 +396,56 @@ app
     await until(() => run('prefs.foundryVoice === "realtime"'), "Realtime");
     await run('$("settings").querySelectorAll(".seg button")[1].click()');
     await until(() => run('prefs.realtimeVoice === "cedar"'), "Cedar");
-    assert.equal(await run('sky.invoke("voice", true)'), undefined);
-    assert.equal(await run('sky.invoke("voice", false, 123)'), undefined);
+    for (const args of [[], [true], ["again"], [false, 123]])
+      assert.equal(
+        await run(`sky.invoke("voice", ...${JSON.stringify(args)})`),
+        undefined,
+      );
+    bar.webContents.send("ui", "say", { text: "Off" });
+    assert.equal(await run("prefs.foundryVoice"), "realtime");
     await picture(bar, "voice-realtime");
     assert(!(await setup("path()")).includes("mic"));
     await setup('go("voice"), 0');
     await title("Connect Microsoft Foundry");
     await run('set("foundryVoice", "mai")');
     await run("closeSettings()");
+    await run(`applyPrefs({...prefs, waits: true});
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      sky.invoke("settings").then(applyPrefs)`);
+    bar.webContents.send("ui", "opened");
+    bar.webContents.send("ui", "again");
+    await run(
+      `notice({title: "Paused", text: "Try again.", right: {label: "OK", act: "dismiss"}})`,
+    );
+    bar.webContents.send("ui", "press", 0);
+    bar.webContents.send("ui", "pages", "voice");
+    assert(
+      await run('$("settings").hidden && $("sheet").dataset.kind === "notice"'),
+    );
+    assert(
+      await run("!ear && !voice && !prefs.waits && synthetic.starts === 0"),
+    );
+    await run("closeSheet()");
+    const answer =
+      "The document is **saved**.\n1. Open https://example.org/guide_(Windows).\n2. Select **Recent**.";
+    bar.webContents.send("ui", "answering", "The document is **saved**.");
+    await until(
+      () => run('!!$("sheet").querySelector(".reply")'),
+      "a partial reply",
+    );
+    await run('synthetic.reply = $("sheet").querySelector(".reply"); 0');
+    bar.webContents.send("ui", "end", { kind: "reply", text: answer });
+    await until(
+      () => run('synthetic.reply.querySelectorAll("li").length === 2'),
+      "the updated reply",
+    );
+    assert(await run('synthetic.reply === $("sheet").querySelector(".reply")'));
+    assert.equal(
+      await run('synthetic.reply.querySelector("a").textContent'),
+      "https://example.org/guide_(Windows)",
+    );
+    await picture(bar, "reply");
+    await run("closeSheet()");
     // A silent Web Audio track, not a device. Forbid all display requests.
     await run(`(async () => {
       const audio = new AudioContext({sampleRate:24000});
@@ -366,11 +455,7 @@ app
       quiet.connect(destination);
       quiet.start();
       await audio.resume();
-      window.synthetic = {audio, destination};
-      Object.defineProperties(navigator.mediaDevices, {
-        getUserMedia: {value: async () => destination.stream},
-        getDisplayMedia: {value: async () => { throw Error("No displays in this test."); }},
-      });
+      Object.assign(synthetic, {audio, destination});
       await beginVoice();
     })()`);
     await until(() => run("voice && audioReady"), "synthetic microphone");
@@ -394,6 +479,7 @@ app
       "ended",
     );
     await run("synthetic.audio.close()");
+    assert.deepEqual(await run("[synthetic.starts, synthetic.shares]"), [1, 0]);
     await run('set("foundryVoice", "off")');
     assert.equal(await run('sky.invoke("voice")'), undefined);
     await run('openSettings("ai")');

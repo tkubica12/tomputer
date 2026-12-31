@@ -168,6 +168,76 @@ test("a failed preview still closes the current voice turn", async () => {
   assert.equal(ws.readyState, 3);
 });
 
+test("Realtime gives the same advice for service errors after the connection opens", async () => {
+  const { translate } = require("../app/i18n");
+  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
+    const tr = (text) => translate(locale, text);
+    for (const [details, status] of [
+      [{ code: 401 }, 401],
+      [{ code: "402" }, 429],
+      [{ code: "rate_limit_exceeded" }, 429],
+      [{ code: "insufficient_quota" }, 429],
+      [{ type: "server_error" }, 500],
+      [{ code: "server_error" }, 500],
+      [{ code: 503 }, 503],
+      [{ code: "unknown" }, null],
+      [{ code: { toString: "unknown" } }, null],
+    ]) {
+      let expected = tr("Response interrupted.");
+      if (status) {
+        const before = setup({ tr });
+        before.ws.emit(
+          "unexpected-response",
+          {},
+          { statusCode: status, resume() {} },
+        );
+        expected = before.errors[0];
+      }
+      const error = { ...details, message: "service details" };
+      for (const event of [
+        { type: "error", error },
+        {
+          type: "response.done",
+          response: {
+            metadata: { turn: "1" },
+            status: "failed",
+            status_details: { error },
+          },
+        },
+      ]) {
+        const { client, ws, errors, done, acted } = setup({ tr });
+        ws.open();
+        await client.ask("Hi");
+        ws.emit("message", JSON.stringify(event));
+        await tick();
+        assert.deepEqual(errors, [expected]);
+        assert.deepEqual([done, acted], [[], []]);
+      }
+    }
+  }
+});
+
+test("a stale failure or an already cancelled response leaves the current turn alone", async () => {
+  const { client, ws, errors } = setup();
+  ws.open();
+  await client.ask("Hi");
+  await client.receive({
+    type: "error",
+    error: { code: "response_cancel_not_active" },
+  });
+  await client.receive({
+    type: "response.done",
+    response: {
+      metadata: { turn: "0" },
+      status: "failed",
+      status_details: { error: { code: "server_error" } },
+    },
+  });
+  assert.deepEqual(errors, []);
+  assert.equal(ws.readyState, 1);
+  client.close();
+});
+
 test("error event without nested error payload fails cleanly", async () => {
   const { client, ws, errors, done, acted } = setup();
   ws.open();
@@ -443,6 +513,53 @@ test("Realtime validates the completed response before spending one screen", asy
   });
   assert.deepEqual(acted, []);
   assert.deepEqual(sent, [{ frame: "data:image/jpeg;base64,AA==", steps }]);
+  client.close();
+});
+
+test("Realtime silence cannot confirm a click held for a new picture", async () => {
+  const { upToNextLook } = require("../app/controls/guard");
+  const ran = [];
+  const { client, ws, done } = setup({
+    bind: () => async (plan) => {
+      const { steps, note } = upToNextLook(plan);
+      ran.push(...steps);
+      return note;
+    },
+  });
+  ws.open();
+  const first = { action: "open", effect: "none", text: "calculator" };
+  const second = { action: "click", effect: "none", x: 800, y: 100 };
+  let id = 0;
+  const send = (turn, ...calls) =>
+    client.receive({
+      type: "response.done",
+      response: {
+        metadata: { turn: String(turn) },
+        status: "completed",
+        output: calls.map((steps) => ({
+          type: "function_call",
+          name: "desktop",
+          call_id: "call" + ++id,
+          arguments: JSON.stringify({ steps }),
+        })),
+      },
+    });
+  await client.ask("Open Calculator and click 8");
+  await send(1, [first, second]);
+  await send(1);
+  assert.deepEqual(ran, [first]);
+  assert.deepEqual(done, ["Paused. Ask to continue."]);
+  await client.ask("Open Calculator and click 8");
+  await send(2, [first], [second]);
+  await send(2);
+  assert.deepEqual(ran, [first, first]);
+  assert.equal(done[1], "Paused. Ask to continue.");
+  await client.ask("Open Calculator and click 8");
+  await send(3, [first, second]);
+  await send(3, [second]);
+  await send(3);
+  assert.equal(done[2], "Done");
+  assert.deepEqual(ran, [first, first, first, second]);
   client.close();
 });
 

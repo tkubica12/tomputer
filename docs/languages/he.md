@@ -24,13 +24,13 @@
 
 ## הורדה
 
-[Opensky 0.9.19](https://github.com/saadkamal/opensky/releases/tag/v0.9.19) · [SHA-256](https://github.com/saadkamal/opensky/releases/download/v0.9.19/SHA256SUMS) · [Linux / Omarchy](../linux.md)
+[Opensky 0.9.22](https://github.com/saadkamal/opensky/releases/tag/v0.9.22) · [SHA-256](https://github.com/saadkamal/opensky/releases/download/v0.9.22/SHA256SUMS) · [Linux / Omarchy](../linux.md)
 
 | מערכת | הורדה | התקנה |
 | --- | --- | --- |
-| macOS · Apple Silicon · 0.9.19 | [**DMG**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-mac-arm64.dmg) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-mac-arm64.zip) | פתחו את קובץ ה־DMG וגררו את Opensky אל **Applications**. |
-| Windows · x64 · 0.9.19 | [**EXE**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-win-x64-Setup.exe) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-win-x64.zip) | הפעילו את `Setup.exe`. בגרסת ZIP חלצו את כל התיקייה ופתחו את `Opensky.exe`. |
-| Linux · x64 · 0.9.19 | [**AppImage**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-linux-x64.AppImage) · [**tar.gz**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-linux-x64.tar.gz) | התקינו את [כלי שולחן העבודה](../linux.md), חלצו את הארכיון והריצו `./opensky`. כדי להפעיל את ה־AppImage הריצו <span dir="ltr">`chmod +x Opensky-0.9.19-linux-x64.AppImage && ./Opensky-0.9.19-linux-x64.AppImage`</span>. |
+| macOS · Apple Silicon · 0.9.22 | [**DMG**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-mac-arm64.dmg) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-mac-arm64.zip) | פתחו את קובץ ה־DMG וגררו את Opensky אל **Applications**. |
+| Windows · x64 · 0.9.22 | [**EXE**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-win-x64-Setup.exe) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-win-x64.zip) | הפעילו את `Setup.exe`. בגרסת ZIP חלצו את כל התיקייה ופתחו את `Opensky.exe`. |
+| Linux · x64 · 0.9.22 | [**AppImage**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-linux-x64.AppImage) · [**tar.gz**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-linux-x64.tar.gz) | התקינו את [כלי שולחן העבודה](../linux.md), חלצו את הארכיון והריצו `./opensky`. כדי להפעיל את ה־AppImage הריצו <span dir="ltr">`chmod +x Opensky-0.9.22-linux-x64.AppImage && ./Opensky-0.9.22-linux-x64.AppImage`</span>. |
 
 ההורדות ל־Mac ול־Windows חתומות. Apple אישרה את האפליקציה ואת תמונת הדיסק ל־Mac. ב־X11 נדרש `xdotool`. ב־Omarchy אפשר להגדיר סרגל צף וקיצורים לפי מדריך Hyprland. ב־Hyprland יש להשאיר רק צג אחד פעיל.
 
@@ -44,11 +44,11 @@
 
 1. פתחו את Opensky ועקבו אחר ההגדרה. היא בודקת את המיקרופון, עוזרת לבחור AI ומבקשת את הגישה הדרושה.
 2. אין חשבון? בחרו **Decide later** וסיימו את ההגדרה. אחר כך הקלידו `label שלום` בסרגל ולחצו <kbd>Enter</kbd>. תווית מופיעה לרגע. [`open downloads`](../commands.md) פותח את תיקיית ההורדות.
-3. ‏Opensky שואל לפני שהוא שולח, קונה, מוחק, מעביר או מקליט משהו. לחצו **Allow** או אמרו את המילה. כדי לשלם או למחוק צריך ללחוץ בעכבר או במקשים.
+3. ‏Opensky שואל לפני שהוא שולח, קונה, מוחק, מעביר או מקליט משהו. לחצו **Allow** או אמרו את המילה.
 
 <p dir="ltr"><kbd>Ctrl</kbd> + <kbd>Space</kbd> · <strong>Ask Opensky</strong></p>
 
-הקול כלול ב־Mac וב־Windows. כברירת מחדל הדיבור הופך לטקסט במחשב שלכם. בשיחה חיה הקול שלכם מגיע ל־AI שבחרתם. גם ChatGPT שומע אתכם ישירות אם **Turn speech into text on this computer** כבוי, וכך זה בהתחלה ב־Linux. בדקו את **Settings → Voice** לפני שאתם מדברים. אם המיקרופון כבוי, פתחו את **Settings → Access**.
+הקול כלול ב־Mac, ב־Windows וב־Linux. כברירת מחדל הדיבור הופך לטקסט במחשב שלכם. בשיחה חיה הקול שלכם מגיע ל־AI שבחרתם. גם ChatGPT שומע אתכם ישירות אם **Turn speech into text on this computer** כבוי. בדקו את **Settings → Voice** לפני שאתם מדברים. אם המיקרופון כבוי, פתחו את **Settings → Access**.
 
 ### שפה
 
@@ -148,7 +148,7 @@
 ## מודלים מקומיים
 
 - **Keep it on this Mac** / **this PC** — פרטי וחינמי אחרי הורדה אחת של 1.9 GB.
-- **Connect your own server** — ב־Linux, או כדי להשתמש במודל משלכם, הפעילו שרת והזינו את הכתובת שלו. קול ב־Linux דורש Whisper.
+- **Connect your own server** — ב־Linux, או כדי להשתמש במודל משלכם, הפעילו שרת והזינו את הכתובת שלו.
 
 <div dir="ltr">
 
@@ -214,7 +214,7 @@ Opensky חינמי. על פקודות ומודלים מקומיים אין חי�
 
 ## פתרון תקלות
 
-הקול כלול ב־Mac וב־Windows. כברירת מחדל הדיבור הופך לטקסט במחשב שלכם. בשיחה חיה הקול שלכם מגיע ל־AI שבחרתם. גם ChatGPT שומע אתכם ישירות אם **Turn speech into text on this computer** כבוי, וכך זה בהתחלה ב־Linux. בדקו את **Settings → Voice** לפני שאתם מדברים. אם המיקרופון כבוי, פתחו את **Settings → Access**. [GitHub Issues](https://github.com/saadkamal/opensky/issues)
+הקול כלול ב־Mac, ב־Windows וב־Linux. כברירת מחדל הדיבור הופך לטקסט במחשב שלכם. בשיחה חיה הקול שלכם מגיע ל־AI שבחרתם. גם ChatGPT שומע אתכם ישירות אם **Turn speech into text on this computer** כבוי. בדקו את **Settings → Voice** לפני שאתם מדברים. אם המיקרופון כבוי, פתחו את **Settings → Access**. [GitHub Issues](https://github.com/saadkamal/opensky/issues)
 
 <a id="build-from-source"></a>
 

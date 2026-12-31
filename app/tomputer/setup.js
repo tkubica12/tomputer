@@ -139,7 +139,7 @@
     }
     address.oninput = read;
     address.onkeydown = (event) => {
-      if (event.key === "Enter" && !next.disabled) next.click();
+      if (freshEnter(event) && !next.disabled) next.click();
     };
     show(
       copy(

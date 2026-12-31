@@ -443,6 +443,89 @@ test("the Foundry client signs Responses requests for its resource", async () =>
   assert(!JSON.stringify(bodies).includes("ignored-key"));
 });
 
+test("failed or contradictory Foundry replies cannot dispatch an otherwise valid desktop call", async () => {
+  const call = {
+    type: "function_call",
+    name: "desktop",
+    status: "completed",
+    call_id: "test",
+    arguments: JSON.stringify({
+      steps: [{ action: "scroll", effect: "none", dy: 40 }],
+    }),
+  };
+  const error = { message: "private diagnostic" };
+  const rejected = {
+    type: "message",
+    content: [{ type: "refusal", refusal: "No" }],
+  };
+  const valid = { status: "completed", output: [call] };
+  const final = (response) => ({ type: "response.completed", response });
+  for (const reply of [
+    () =>
+      stream(
+        { type: "response.output_item.done", item: call },
+        {
+          type: "response.failed",
+          response: { ...valid, status: "failed", error },
+        },
+        final(valid),
+      ),
+    () =>
+      stream(
+        {
+          type: "response.cancelled",
+          response: { ...valid, status: "cancelled" },
+        },
+        final(valid),
+      ),
+    () => stream(final({ ...valid, error })),
+    () =>
+      stream(
+        final({
+          ...valid,
+          output: [call, { type: "error", message: "private diagnostic" }],
+        }),
+      ),
+    () =>
+      Response.json({
+        ...valid,
+        incomplete_details: { reason: "content_filter" },
+      }),
+    () =>
+      Response.json({
+        ...valid,
+        output: [call, { type: "message", status: "failed" }],
+      }),
+    () => stream(final({ ...valid, output: [call, rejected] })),
+  ]) {
+    const actions = [],
+      errors = [];
+    const bot = new Foundry(
+      null,
+      {
+        foundry: { endpoint },
+        tokens: fakeTokens(),
+        model: "gpt-6.2-sol",
+        arm() {},
+        cancel() {},
+        status() {},
+        frame: async () => "synthetic",
+        act: (steps) => {
+          actions.push(steps);
+          throw Error("Unexpected action");
+        },
+        done: assert.fail,
+        error: (message) => errors.push(message),
+      },
+      async () => reply(),
+    );
+    await bot.ask("Read this page");
+    assert.deepEqual(actions, []);
+    assert.equal(errors.length, 1);
+    assert.doesNotMatch(errors[0], /private diagnostic|API key/);
+  }
+});
+
 test("a refused sign-in is shown in words, never as a key problem", async () => {
   const log = { errors: [] };
   const bot = new Foundry(

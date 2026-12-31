@@ -296,6 +296,49 @@ test("setup waits for the microphone's switch in Windows, then goes on by itself
   assert.equal(page.heading, "The microphone is off");
 });
 
+test("holding Enter to list models doesn't load the first one", async () => {
+  const root = "http://localhost:11434/v1";
+  const tests = [];
+  const page = renderSetup(
+    { platform: "win32", customBaseUrl: root },
+    async (name, address, key, model) => {
+      if (name !== "inspectServer") return new Promise(() => {});
+      tests.push(model);
+      return { root, deferred: true, models: [{ id: "one", sees: null }] };
+    },
+  );
+  let field;
+  const element = page.h;
+  Object.assign(page, {
+    safe() {},
+    choices() {},
+    h(tag, ...args) {
+      const node = {
+        ...element(tag, ...args),
+        value: "",
+        replaceChildren() {},
+      };
+      if (tag === "input.field") field = node;
+      return node;
+    },
+  });
+  page.emit("go", "server");
+  const { button } = page;
+  button.click = () => button.onclick();
+  const enter = async (props) => {
+    field.onkeydown({ key: "Enter", preventDefault() {}, ...props });
+    await new Promise(setImmediate);
+  };
+  await enter();
+  assert.equal(button.textContent, "Continue");
+  await enter({ repeat: true });
+  assert.deepEqual(tests, [""]);
+  await enter({ isComposing: true });
+  assert.deepEqual(tests, [""]);
+  await enter();
+  assert.deepEqual(tests, ["", "one"]);
+});
+
 test("a rejected ChatGPT choice stays in setup and does not advance", async () => {
   const page = renderSetup(
     { platform: "darwin", onboarded: true, provider: "here" },
@@ -408,6 +451,78 @@ test("a new key for the same service keeps the model somebody chose", async () =
   }
 });
 
+test("retrying a server check keeps the chosen model until the connection changes", async () => {
+  const root = "http://localhost:11434/v1";
+  for (const edit of ["", "address", "key", "removed"]) {
+    const tests = [];
+    let selected, choose, saved;
+    const fields = [];
+    const page = renderSetup(
+      {
+        platform: "win32",
+        onboarded: true,
+        customBaseUrl: root,
+        models: { custom: "previous" },
+      },
+      async (name, address, key, model) => {
+        if (name === "connect") return (saved = address);
+        if (name !== "inspectServer") return new Promise(() => {});
+        if (model) {
+          tests.push(model);
+          if (tests.length === 1) throw Error("No answer from this address.");
+          return { models: [{ id: model, sees: true }] };
+        }
+        const ids = ["first", "previous"];
+        // The refreshed list can put the choice past the first 40.
+        if (tests.length) for (let i = 0; i < 40; i++) ids.push("model-" + i);
+        if (!tests.length || edit !== "removed") ids.push("chosen");
+        return {
+          root: address,
+          deferred: true,
+          models: ids.map((id) => ({ id, sees: null })),
+        };
+      },
+    );
+    const element = page.h;
+    Object.assign(page, {
+      safe() {},
+      choices(_, options, value, change) {
+        assert.ok(options.some((o) => o.value === value && !o.disabled));
+        selected = value;
+        choose = change;
+      },
+      h(tag, ...args) {
+        const node = {
+          ...element(tag, ...args),
+          value: "",
+          replaceChildren() {},
+        };
+        if (tag.startsWith("input")) fields.push(node);
+        return node;
+      },
+    });
+    page.emit("go", "server");
+    await page.button.onclick();
+    choose("chosen");
+    await page.button.onclick();
+    assert.equal(page.button.textContent, "Try again");
+    assert.equal(saved, undefined);
+    if (edit === "address" || edit === "key") {
+      const field = fields[edit === "address" ? 0 : 1];
+      field.value = edit === "address" ? "http://localhost:1234/v1" : "test";
+      field.oninput();
+    }
+    await page.button.onclick();
+    const expected =
+      edit === "address" ? "first" : edit ? "previous" : "chosen";
+    assert.equal(selected, expected);
+    assert.deepEqual(tests, ["chosen"]);
+    await page.button.onclick();
+    assert.deepEqual(tests, ["chosen", expected]);
+    assert.equal(saved.model, expected);
+  }
+});
+
 test("a new key for the same server keeps the model somebody chose", async () => {
   const root = "https://gateway.example.com/v1";
   const many = Array.from({ length: 60 }, (_, i) => ({
@@ -467,6 +582,59 @@ test("a new key for the same server keeps the model somebody chose", async () =>
     assert.equal(choice.address, address);
   }
 });
+
+for (const model of ["small", "large"])
+  test(
+    "choosing the listed " + model + " model replaces a typed name",
+    async () => {
+      const root = "http://localhost:11434/v1";
+      const prefs = { platform: "win32", onboarded: true, customBaseUrl: root };
+      const tested = [];
+      let field, select, saved;
+      const page = renderSetup(prefs, async (name, value, key, id) => {
+        if (name === "inspectServer") {
+          if (!id)
+            return {
+              root,
+              deferred: true,
+              models: [{ id: "small" }, { id: "large" }],
+            };
+          tested.push(id);
+          return { root, models: [{ id, sees: true }] };
+        }
+        if (name === "connect") {
+          saved = value.model;
+          return prefs;
+        }
+        return new Promise(() => {});
+      });
+      const element = page.h;
+      Object.assign(page, {
+        safe() {},
+        choices: (_, options, current, change) => (select = change),
+        h(tag, props, ...children) {
+          const node = element(tag, props, ...children);
+          node.replaceChildren = () => {};
+          if (tag.startsWith("input")) node.value = "";
+          if (props?.["aria-label"] === "Model name, if it isn’t listed")
+            field = node;
+          return node;
+        },
+      });
+      page.emit("go", "server");
+      await page.button.onclick();
+      field.value = "unlisted";
+      field.oninput();
+      assert.equal(page.button.textContent, "Connect");
+      select(model);
+      assert.equal(field.value, "");
+      assert.equal(page.button.textContent, "Continue");
+      assert.deepEqual(tested, []);
+      await page.button.onclick();
+      assert.deepEqual(tested, [model]);
+      assert.equal(saved, model);
+    },
+  );
 
 // Every step that Back leads to, starting from the given one. The step itself
 // decides whether there is a Back at all.
@@ -561,19 +729,24 @@ test("Back walks through first-run setup to the welcome page", () => {
   }
 });
 
-test("an older key check cannot clear the new key or advance setup", async () => {
+function keyPage() {
   const checks = [];
+  const cancelled = [];
   const prefs = { platform: "win32", onboarded: true };
-  const page = renderSetup(prefs, (name) => {
+  const page = renderSetup(prefs, (name, choice) => {
+    if (name === "setup" && choice === "cancelKey") cancelled.push(choice);
     if (name !== "connect") return new Promise(() => {});
     const pending = Promise.withResolvers();
-    checks.push(pending);
+    checks.push({ ...pending, choice });
     return pending.promise;
   });
   const element = page.h;
   Object.assign(page, require("../app/ai"), {
     safe() {},
-    choices() {},
+    choices(_, options, current, select) {
+      page.changeModel = () =>
+        select(options.find((o) => o.value !== current).value);
+    },
     h(tag, ...args) {
       const node = element(tag, ...args);
       node.replaceChildren = () => {};
@@ -589,6 +762,11 @@ test("an older key check cannot clear the new key or advance setup", async () =>
     assert.equal(page.button.disabled, false);
     return page.button.onclick();
   };
+  return { page, submit, prefs, checks, cancelled };
+}
+
+test("an older key check cannot clear the new key or advance setup", async () => {
+  const { page, submit, checks, prefs } = keyPage();
   const first = submit("sk-proj-synthetic-first");
   const second = submit("sk-proj-synthetic-second");
   checks[0].resolve(null);
@@ -601,6 +779,36 @@ test("an older key check cannot clear the new key or advance setup", async () =>
   assert.deepEqual(page.sent, [["step", "key"], ["close"]]);
   assert.equal(page.field.value, "");
 });
+
+for (const edit of ["replace the key", "clear the key", "change models"])
+  test("a pending check stops counting as soon as you " + edit, async () => {
+    const { page, submit, checks, prefs, cancelled } = keyPage();
+    const first = submit("sk-proj-synthetic-first");
+    const clear = edit === "clear the key";
+    if (edit === "change models") page.changeModel();
+    else {
+      page.field.value = clear ? "" : "sk-proj-synthetic-second";
+      page.field.oninput();
+    }
+    const value = page.field.value;
+    if (clear) checks[0].reject(Error("Refused"));
+    else checks[0].resolve(prefs);
+    await first;
+    assert.deepEqual(page.sent, [["step", "key"]]);
+    assert.equal(page.field.value, value);
+    assert.equal(page.button.disabled, clear);
+    assert.equal(page.button.textContent, "Continue");
+    assert.equal(cancelled.length, 1);
+    assert.equal(checks.length, 1);
+    if (clear) return;
+    const second = page.button.onclick();
+    assert.equal(checks[1].choice.key, value);
+    if (edit === "change models")
+      assert.notEqual(checks[1].choice.model, checks[0].choice.model);
+    checks[1].resolve(prefs);
+    await second;
+    assert.deepEqual(page.sent, [["step", "key"], ["close"]]);
+  });
 
 test("the Linux voice setup link opens the Whisper instructions", async () => {
   const { readFileSync } = require("node:fs");

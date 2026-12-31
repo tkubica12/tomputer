@@ -133,6 +133,7 @@ function desktop(platform, client, extra = {}, wait = async () => {}, app) {
       guard.delay = async () => {};
       return { act, cancel, guard, config, arm, disarm,
         place: () => followScreen(),
+        point: () => cursor(),
         shared: () => shared().id,
         // The person clicks the bar while voice is on.
         clickBar(working) {
@@ -798,6 +799,43 @@ function preferences(platform, role = "checkbox", state = false) {
   return desk;
 }
 
+test("the shared pointer goes back for the look after Allow, and only on Linux", async () => {
+  for (const platform of ["linux", "darwin"]) {
+    const desk = preferences(platform, "link");
+    const { move } = desk.driver;
+    desk.driver.move = (p) => (move(p), (desk.x = p.x));
+    // The pointer that ticked a box beside the link is in the picture.
+    desk.x = 450;
+    const picture = () => (desk.x === 450 ? "beside" : "away") + desk.frame;
+    desk.guard.read = async () => picture();
+    const see = async () => {
+      await desk.point();
+      const frame = picture();
+      desk.guard.saw(frame, desk.guard.hands());
+      await desk.guard.observe(frame);
+    };
+    await see();
+    desk.guard.approve = async () => ((desk.x = 700), { clicks: 1 });
+    const pay = { ...click, effect: "pay" };
+    if (platform === "darwin") {
+      await assert.rejects(desk.act([pay]), /target changed/);
+      assert.deepEqual([desk.moves, desk.clicks], [[], []]);
+      continue;
+    }
+    await desk.act([pay]);
+    const back = [450, 500];
+    assert.deepEqual(desk.moves, [back, [500, 500]]);
+    assert.deepEqual(desk.clicks, [[500, 500]]);
+    // Something else changed too, so nothing is clicked.
+    desk.x = 450;
+    await see();
+    desk.guard.approve = async () => ((desk.x = 700), desk.frame++, true);
+    await assert.rejects(desk.act([pay]), /target changed/);
+    assert.deepEqual(desk.moves.slice(2), [back]);
+    assert.equal(desk.clicks.length, 1);
+  }
+});
+
 test("a focus ring on an unchanged checkbox cannot authorize the next keystroke", async () => {
   for (const platform of ["darwin", "win32", "linux"]) {
     const desk = preferences(platform);
@@ -940,6 +978,26 @@ for (const platform of ["win32", "darwin", "linux"]) {
     },
   );
 }
+
+test("Stop during a Hyprland double-click prevents the second click", async () => {
+  const { desk } = hyprland();
+  const started = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  desk.driver.click = linux(
+    { HYPRLAND_INSTANCE_SIGNATURE: "test" },
+    async (file, args) => {
+      desk.clicks.push([file, ...args]);
+      started.resolve();
+      await done.promise;
+    },
+  ).click;
+  const pending = desk.act([{ ...click, action: "double_click" }]);
+  await Promise.race([started.promise, pending]);
+  desk.stop();
+  done.resolve();
+  await assert.rejects(pending, /aborted|Cancelled/);
+  assert.deepEqual(desk.clicks, [["wlrctl", "pointer", "click", "left"]]);
+});
 
 test("Hyprland keeps native typing bound to the reviewed client between characters", async () => {
   for (const changed of ["xwayland", "owner", "focus", "none"]) {
@@ -1102,6 +1160,37 @@ test("X11 still allows Tab in the same window, with or without review", async ()
   }
 });
 
+test("X11 checks the original window after waiting for a spare key", async () => {
+  for (const change of ["switch", "stop", "same"]) {
+    const desk = desktop("linux", null, { x11: true });
+    const native = linux(
+      { DISPLAY: ":7" },
+      async (file, args, text) => {
+        assert.equal(file, "xdotool");
+        if (args[0] === "getwindowfocus") return desk.focus;
+        assert.equal(args[0], "type");
+        desk.keys.push([desk.focus, text]);
+      },
+      async (_, send) => {
+        if (change === "switch") desk.focus = "99";
+        if (change === "stop") desk.stop();
+        await send(true);
+      },
+    );
+    desk.focus = "42";
+    desk.driver.keyboardTarget = native.keyboardTarget;
+    desk.driver.type = native.type;
+    const pending = desk.act([{ action: "type", text: "…" }], true);
+    if (change === "same") await pending;
+    else
+      await assert.rejects(
+        pending,
+        change === "stop" ? /aborted|Cancelled/ : /target changed/,
+      );
+    assert.deepEqual(desk.keys, change === "same" ? [["42", "…"]] : []);
+  }
+});
+
 test("X11 checks for Stop, another window and a stale screen between characters", async () => {
   for (const [why, error] of [
     ["switched", /target changed/],
@@ -1200,6 +1289,28 @@ for (const platform of ["win32", "darwin"])
     // The last move hands the mouse back. It isn't left on the target.
     assert.notDeepEqual(desk.moves.at(-1), [700, 300]);
   });
+for (const platform of ["win32", "darwin"])
+  test(
+    platform + " never sends a local click back to the start of a drag",
+    async () => {
+      for (const action of ["click", "double_click", "right_click"]) {
+        const desk = desktop(platform);
+        let held = true;
+        desk.driver.pressing = () => {
+          if (!held) return false;
+          held = false;
+          desk.x = 700;
+          return true;
+        };
+        await assert.rejects(desk.act([{ action }], true), /You took control/);
+        assert.deepEqual(desk.clicks, []);
+        assert.deepEqual(desk.moves, []);
+        // A fresh command can click exactly where the pointer is now.
+        await desk.act([{ action }], true);
+        assert.deepEqual(desk.clicks, [[700, 500]]);
+      }
+    },
+  );
 test("darwin brings a window forward first, then clicks once", async () => {
   const desk = desktop("darwin");
   const seen = [];
@@ -1522,6 +1633,61 @@ test("a Hyprland bar click can give focus back for speech, typing and Stop stay 
     );
     desk.disarm();
   }
+});
+
+test("on Hyprland, the bar hides for a moment if no other window can take the keyboard", async (t) => {
+  let tick;
+  t.mock.method(global, "setInterval", (fn) => ((tick = fn), {}));
+  t.mock.method(global, "clearInterval", () => {});
+  for (const spoken of [false, true])
+    for (const then of ["alone", "stuck", "hidden", "stop"]) {
+      const { desk, win, releases, focus, blur } = hyprland();
+      const { activeWindow } = desk.driver;
+      desk.driver.activeWindow = async () =>
+        win.isFocused() ? activeWindow() : null;
+      const steps = [];
+      const ends = [];
+      const { hide } = win;
+      win.hide = () => {
+        steps.push("hide");
+        hide();
+        if (then !== "stuck") blur();
+      };
+      win.showInactive = () => steps.push("show");
+      win.webContents.send = (_, name, data) =>
+        name === "end" && ends.push(data.kind);
+      focus();
+      desk.listen();
+      const typed = !spoken && desk.release();
+      if (spoken) {
+        desk.barFocused();
+        desk.arm();
+      }
+      await turn();
+      const where = [spoken, then].join();
+      assert.equal(releases.length, 1, where);
+      // The person can hide the bar or press Stop meanwhile. It mustn't return.
+      if (then === "hidden") win.hide();
+      if (then === "stop") desk.stop();
+      if (then === "stop") blur();
+      releases[0].resolve(false);
+      if (spoken) await tick();
+      else {
+        await typed;
+        await desk.act([{ action: "move", x: 100, y: 100 }], true).then(
+          () => ends.push("moved"),
+          (error) => ends.push(error.message.slice(0, 6)),
+        );
+      }
+      desk.disarm();
+      assert.deepEqual(
+        steps,
+        { hidden: ["hide"], stop: [] }[then] ?? ["hide", "show"],
+        where,
+      );
+      if (then === "alone") assert.deepEqual(ends, spoken ? [] : ["moved"]);
+      if (then === "stuck") assert.match(ends[0], /^(?:paused|Paused)$/, where);
+    }
 });
 
 test("moving during a Hyprland voice response leaves the request running, returning to the bar pauses it", async (t) => {

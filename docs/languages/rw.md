@@ -22,13 +22,13 @@
 
 ## Kumanura
 
-[Opensky 0.9.19](https://github.com/saadkamal/opensky/releases/tag/v0.9.19) · [SHA-256](https://github.com/saadkamal/opensky/releases/download/v0.9.19/SHA256SUMS) · [Linux / Omarchy](../linux.md)
+[Opensky 0.9.22](https://github.com/saadkamal/opensky/releases/tag/v0.9.22) · [SHA-256](https://github.com/saadkamal/opensky/releases/download/v0.9.22/SHA256SUMS) · [Linux / Omarchy](../linux.md)
 
 | Sisitemu | Kumanura | Gushyiramo |
 | --- | --- | --- |
-| macOS · Apple Silicon · 0.9.19 | [**DMG**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-mac-arm64.dmg) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-mac-arm64.zip) | Fungura DMG ukurure Opensky uyishyire muri **Applications**. |
-| Windows · x64 · 0.9.19 | [**EXE**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-win-x64-Setup.exe) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-win-x64.zip) | Koresha `Setup.exe`. Kuri ZIP, pakurura ububiko bwose ukore `Opensky.exe`. |
-| Linux · x64 · 0.9.19 | [**AppImage**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-linux-x64.AppImage) · [**tar.gz**](https://github.com/saadkamal/opensky/releases/download/v0.9.19/Opensky-0.9.19-linux-x64.tar.gz) | Shyiramo [ibikoresho bya mudasobwa](../linux.md), upakurure dosiye ukore `./opensky`. Gutangira AppImage (`chmod +x Opensky-0.9.19-linux-x64.AppImage && ./Opensky-0.9.19-linux-x64.AppImage`). |
+| macOS · Apple Silicon · 0.9.22 | [**DMG**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-mac-arm64.dmg) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-mac-arm64.zip) | Fungura DMG ukurure Opensky uyishyire muri **Applications**. |
+| Windows · x64 · 0.9.22 | [**EXE**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-win-x64-Setup.exe) · [ZIP](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-win-x64.zip) | Koresha `Setup.exe`. Kuri ZIP, pakurura ububiko bwose ukore `Opensky.exe`. |
+| Linux · x64 · 0.9.22 | [**AppImage**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-linux-x64.AppImage) · [**tar.gz**](https://github.com/saadkamal/opensky/releases/download/v0.9.22/Opensky-0.9.22-linux-x64.tar.gz) | Shyiramo [ibikoresho bya mudasobwa](../linux.md), upakurure dosiye ukore `./opensky`. Gutangira AppImage (`chmod +x Opensky-0.9.22-linux-x64.AppImage && ./Opensky-0.9.22-linux-x64.AppImage`). |
 
 Amadosiye ya Mac na Windows yashyizweho umukono wa mudasobwa. Apple yemeje porogaramu ya Mac n’ishusho ya disiki. X11 ikoresha `xdotool`. Kuri Omarchy kurikiza amabwiriza ya Hyprland kugira ngo umurongo ugume hejuru kandi ushyireho amahinanzira. Hyprland ikenera ekara imwe ikora.
 
@@ -42,11 +42,11 @@ Shakira amavugurura muri tray cyangwa muri **Settings → More → Updates**. Op
 
 1. Fungura Opensky ukurikize igenamiterere. Igerageza mikoro yawe, igufasha guhitamo AI, kandi isaba uburenganzira ikeneye.
 2. Nta konti ufite? Hitamo **Decide later** urangize igenamiterere. Hanyuma wandike `label Muraho` mu murongo ukande <kbd>Enter</kbd>. Akarango kagaragara akanya gato. [`open downloads`](../commands.md) ifungura ububiko bwa Downloads.
-3. Opensky ibaza mbere yo kohereza, kugura, gusiba, kwimura cyangwa gufata amashusho y’ikintu. Kanda cyangwa uvuge **Allow**. Kwishyura cyangwa gusiba bisaba gukanda n’imbeba cyangwa ku mfunguzo.
+3. Opensky ibaza mbere yo kohereza, kugura, gusiba, kwimura cyangwa gufata amashusho y’ikintu. Kanda cyangwa uvuge **Allow**.
 
 <kbd>Ctrl</kbd> + <kbd>Space</kbd> · **Ask Opensky**
 
-Ijwi ririmo kuri Mac na Windows. Aho, ibyo uvuga bisanzwe bihinduka inyandiko kuri mudasobwa yawe. Mu kiganiro cy’ako kanya, ijwi ryawe rijya kuri iyo AI. ChatGPT na yo irakumva mu buryo butaziguye iyo **Turn speech into text on this computer** izimije, nk’uko biba bimeze mu ntangiriro kuri Linux. Reba **Settings → Voice** mbere yo kuvuga. Niba mikoro izimije, fungura **Settings → Access**.
+Ijwi ririmo kuri Mac, Windows na Linux. Aho, ibyo uvuga bisanzwe bihinduka inyandiko kuri mudasobwa yawe. Mu kiganiro cy’ako kanya, ijwi ryawe rijya kuri iyo AI. ChatGPT na yo irakumva mu buryo butaziguye iyo **Turn speech into text on this computer** izimije. Reba **Settings → Voice** mbere yo kuvuga. Niba mikoro izimije, fungura **Settings → Access**.
 
 ### Koresha ururimi rwawe
 
@@ -142,7 +142,7 @@ Muri videwo Opensky yabonye Instax Mini 13 y’iroza kuri JB Hi-Fi, ifungura ibi
 ## Moderi zikora kuri mudasobwa
 
 - **Keep it on this Mac** / **this PC** — Ni ibanga kandi ni ubuntu nyuma yo gukurura 1.9 GB inshuro imwe.
-- **Connect your own server** — Kuri Linux, cyangwa kuri moderi yawe bwite, tangiza seriveri wandike aderesi yayo. Ijwi kuri Linux rikenera Whisper.
+- **Connect your own server** — Kuri Linux, cyangwa kuri moderi yawe bwite, tangiza seriveri wandike aderesi yayo.
 
 ```sh
 git clone https://github.com/saadkamal/monstarx-studio.git
@@ -196,7 +196,7 @@ Opensky ni ubuntu. Amabwiriza na moderi bya mudasobwa nta kiguzi cya API. ChatGP
 
 ## Gukemura ibibazo
 
-Ijwi ririmo kuri Mac na Windows. Aho, ibyo uvuga bisanzwe bihinduka inyandiko kuri mudasobwa yawe. Mu kiganiro cy’ako kanya, ijwi ryawe rijya kuri iyo AI. ChatGPT na yo irakumva mu buryo butaziguye iyo **Turn speech into text on this computer** izimije, nk’uko biba bimeze mu ntangiriro kuri Linux. Reba **Settings → Voice** mbere yo kuvuga. Niba mikoro izimije, fungura **Settings → Access**. [GitHub Issues](https://github.com/saadkamal/opensky/issues)
+Ijwi ririmo kuri Mac, Windows na Linux. Aho, ibyo uvuga bisanzwe bihinduka inyandiko kuri mudasobwa yawe. Mu kiganiro cy’ako kanya, ijwi ryawe rijya kuri iyo AI. ChatGPT na yo irakumva mu buryo butaziguye iyo **Turn speech into text on this computer** izimije. Reba **Settings → Voice** mbere yo kuvuga. Niba mikoro izimije, fungura **Settings → Access**. [GitHub Issues](https://github.com/saadkamal/opensky/issues)
 
 <a id="build-from-source"></a>
 

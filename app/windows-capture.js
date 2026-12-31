@@ -34,10 +34,11 @@ function capturesOff(read = stored) {
   try {
     const rule = "LetAppsAccessGraphicsCaptureProgrammatic";
     return (
-      read(localMachine, policies, rule) === 2 ||
+      // tomputer: a new or malformed setting is not permission to use stills.
+      ![undefined, 0, 1].includes(read(localMachine, policies, rule)) ||
       [localMachine, currentUser].some((root) =>
         [consent, consent + "\\NonPackaged"].some(
-          (key) => read(root, key, "Value") === "Deny",
+          (key) => ![undefined, "Allow"].includes(read(root, key, "Value")),
         ),
       )
     );

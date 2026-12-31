@@ -175,6 +175,18 @@ test("model shortcuts are checked before any step in the batch runs", () => {
     chord(text);
   }
 });
+test("a press can name its keys “key”, with the same checks", () => {
+  const press = (more) => validate([{ action: "press", ...more }])[0];
+  assert.deepEqual(press({ key: "Cmd + L" }), {
+    action: "press",
+    text: "primary+l",
+  });
+  // What it's called in the tool comes first.
+  assert.equal(press({ text: "enter", key: "delete" }).text, "enter");
+  for (const key of ["f5", "", 5, null, ["enter"]])
+    assert.throws(() => press({ key }), /Unsupported shortcut|Invalid text/);
+  assert.throws(() => validate([{ action: "type", key: "a" }]), /Invalid text/);
+});
 test("normalizeShortcut maps common aliases onto keys every driver supports", () => {
   for (const [value, expected] of [
     ["control+return", "ctrl+enter"],
@@ -279,6 +291,11 @@ test("spoken modifiers keep an exact shortcut local without widening the model c
     ["Press Ctrl + Shift Page Down.", "ctrl+shift+pagedown"],
     ["press command-shift+p", "primary+shift+p"],
     ["press option arrow right", "alt+right"],
+    ["Press Ctrl+Left Arrow", "ctrl+left"],
+    ["Press Ctrl Shift Right Arrow", "ctrl+shift+right"],
+    ["Please press Alt + Left Arrow Key.", "alt+left"],
+    ["Press Shift+Down Arrow", "shift+down"],
+    ["Press Command-Up-Arrow", "primary+up"],
     ["press Ctrl page down", "ctrl+pagedown"],
     ["press command .", "primary+."],
     ["Press Ctrl-C.", "ctrl+c"],
@@ -303,6 +320,11 @@ test("spoken modifiers keep an exact shortcut local without widening the model c
     "press command shift + + P",
     "press command shift +",
     "press ctrl + shift p and click",
+    "press shift up arrow twice",
+    "press ctrl left arrow and click",
+    "don't press alt left arrow",
+    "press ctrl++left arrow",
+    "press shift left arrow + right",
     "press ctrl tab + p",
     "don't press command shift + p",
     "press a-b",
@@ -312,7 +334,12 @@ test("spoken modifiers keep an exact shortcut local without widening the model c
     "don't press ctrl-c",
   ])
     assert.equal(local(input), undefined, input);
-  for (const text of ["command a", "ctrl-c", "command shift + p"])
+  for (const text of [
+    "command a",
+    "ctrl-c",
+    "command shift + p",
+    "ctrl+left arrow",
+  ])
     assert.throws(
       () => validate([{ action: "press", text }]),
       /Unsupported shortcut/,
@@ -526,6 +553,7 @@ for (const Client of [LocalVision, Vercel])
         "Press Command .",
         "Press  .",
         "Press Enter.",
+        "Press Control Shift Right Arrow.",
         "往上滑。",
         "往下滑！",
         "向下捲動。",
@@ -565,6 +593,7 @@ for (const Client of [LocalVision, Vercel])
         { action: "press", text: "primary+." },
         { action: "press", text: "." },
         { action: "press", text: "enter" },
+        { action: "press", text: "ctrl+shift+right" },
         { action: "scroll", dy: -600 },
         { action: "scroll", dy: 600 },
         { action: "scroll", dy: 600 },

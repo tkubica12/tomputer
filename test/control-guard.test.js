@@ -363,6 +363,9 @@ test("an update asks less only once, and never overrides a later choice", () => 
   const old = { reviewMode: "all", provider: "chatgpt" };
   const updated = askLess(old);
   assert.deepEqual(updated, { ...old, reviewMode: "matters", asksLess: false });
+  // tomputer: no Foundry profile predates the explicit choice.
+  const strict = { reviewMode: "all", provider: "foundry" };
+  assert.deepEqual(askLess(strict), strict);
   assert.equal(askLess(updated), updated);
   // Choosing every click again stays, through restarts and a new AI.
   const chosen = setOption(updated, "reviewMode", "all");
@@ -456,6 +459,36 @@ test("action approval levels ask for the selected subset of actions", async () =
     await guard.observe("before");
     await guard.before(click, noop);
     assert(events.includes("ask"));
+  }
+});
+test("tomputer: Enter and Space on a consent prompt need a local decision even with Never", async () => {
+  for (const [text, effect] of [
+    ["enter", "none"],
+    ["space", "none"],
+    ["tab", "agree"],
+  ]) {
+    const { guard, events } = setup({
+      snapshot: () => view({ ...button, name: "Accept all cookies" }),
+      reviewMode: () => "never",
+      allow: false,
+    });
+    await guard.observe("before");
+    await assert.rejects(
+      guard.before({ action: "press", text, effect }, noop),
+      /cancelled/,
+    );
+    assert(events.includes("ask"));
+  }
+});
+test("tomputer: local clicks and activation keys cannot skip a visible consent prompt", async () => {
+  for (const step of [click, { action: "press", text: "enter" }]) {
+    const { guard, events } = setup({
+      snapshot: () => view({ ...button, name: "Přijmout vše" }),
+      reviewMode: () => "never",
+      allow: false,
+    });
+    await assert.rejects(guard.before(step, noop), /cancelled/);
+    assert.deepEqual(events, ["ask"]);
   }
 });
 test("reducing model prompts never waives sensitive workflow approvals", async () => {

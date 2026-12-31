@@ -3,6 +3,7 @@ const Live = require("../realtime");
 const { realtimeModel, voiceOptions } = require("./catalog");
 const { connection, addressFor, capabilities } = require("./foundry");
 const { rate, maxAudio } = require("./speech");
+const { completed } = require("./reply");
 
 // Use upstream's GA turn generations, screen binding and tool validation.
 // Unlike the upstream connection, the socket does not exist until sign-in.
@@ -19,10 +20,16 @@ class FoundryRealtime extends Live {
     this.access = connection(options);
     this.Socket = Socket;
     this.starting = new AbortController();
-    this.done = (text) => {
+    this.done = async (text) => {
+      const generation = this.generation;
       const output = this.output;
       this.output = null;
-      if (options.done(text) && !this.closed && output?.size)
+      if (
+        (await options.done(text)) &&
+        !this.closed &&
+        generation === this.generation &&
+        output?.size
+      )
         this.play(Buffer.concat(output.parts));
     };
   }
@@ -155,16 +162,33 @@ class FoundryRealtime extends Live {
       this.output.parts.push(chunk);
       return;
     }
-    if (event.type === "response.done") {
+    if (
+      [
+        "response.done",
+        "response.failed",
+        "response.incomplete",
+        "response.cancelled",
+        "response.canceled",
+      ].includes(event.type)
+    ) {
+      const id = event.response?.id ?? event.response_id;
+      const turn = event.response?.metadata?.turn;
+      // Ignore known older responses. A failure can omit the ID or the turn.
       if (
         !this.pending ||
-        !this.id ||
-        event.response?.id !== this.id ||
-        event.response?.metadata?.turn !== String(this.generation)
+        (id && this.id && id !== this.id) ||
+        (!this.id && turn != null && turn !== String(this.generation))
       )
         return;
-      if (event.response.status !== "completed")
-        throw Error("Foundry Realtime stopped before it finished.");
+      // Invalidate the turn synchronously, before another message can act.
+      if (
+        event.type !== "response.done" ||
+        !this.id ||
+        event.response?.id !== this.id ||
+        turn !== String(this.generation) ||
+        !completed(event)
+      )
+        return this.fail("Foundry Realtime stopped before it finished.");
     }
     return super.receive(event);
   }

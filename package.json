@@ -1,7 +1,7 @@
 {
   "name": "opensky",
   "productName": "Opensky",
-  "version": "0.9.19",
+  "version": "0.9.22",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "Saad Kamal and Opensky contributors",
@@ -171,7 +171,17 @@
       ],
       "extraResources": [
         "packaging/omarchy/opensky.lua",
-        "assets/icon.png"
+        "assets/icon.png",
+        {
+          "from": "vendor/whisper/linux-${arch}",
+          "to": "whisper",
+          "filter": [
+            "whisper-server",
+            "whisper-server-compat",
+            "ggml-base-q5_1.bin",
+            "LICENSE"
+          ]
+        }
       ]
     },
     "artifactName": "Opensky-${version}-${os}-${arch}.${ext}",
@@ -202,7 +212,7 @@
     "electron-updater": "6.8.11",
     "koffi": "^3.5.0",
     "tesseract-wasm": "0.11.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "license": "MIT",
   "repository": {
@@ -218,8 +228,9 @@
   },
   "overrides": {
     "@electron/asar": "$@electron/asar",
-    "tar": "8.1.8",
-    "minimatch@>=7": "11.0.13",
+    "glob@14": "15.0.10",
+    "tar": "8.1.12",
+    "minimatch@>=7": "6.2.3",
     "semver@7": "7.8.6",
     "plist": "5.0.1"
   }

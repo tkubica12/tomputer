@@ -8,6 +8,7 @@ function locate(action, name, origin, scope, choice) {
   const optionName = choice && normalize(choice);
   // A search field and its submit button often share the same label.
   // Require uniqueness among controls for the requested action.
+  const buttonTypes = ["button", "submit", "reset"];
   const buttons =
     "[type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]";
   const selector = {
@@ -28,7 +29,7 @@ function locate(action, name, origin, scope, choice) {
     ) {
       const type = el.type;
       if (action === "click") {
-        if (["button", "submit", "reset"].includes(type)) return "button";
+        if (buttonTypes.includes(type)) return "button";
         if (["checkbox", "radio"].includes(type)) return type;
         return;
       }
@@ -68,18 +69,29 @@ function locate(action, name, origin, scope, choice) {
   // sits inside an element that provides the label for another control.
   function labelText(el) {
     if (!el) return "";
-    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const walk = document.createTreeWalker(
+      el,
+      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    );
     const parts = [];
     let n = 0;
-    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    // An image can supply all or part of a name, even as the label itself.
+    for (let node = el; node; node = walk.nextNode()) {
+      const image = node instanceof HTMLImageElement;
+      if (!image && node.nodeType !== Node.TEXT_NODE) continue;
       if (++n > 256) throw Error();
       if (
-        node.parentElement.closest(
+        (image ? node : node.parentElement).closest(
           "textarea,input,select,[contenteditable],script,style,[hidden],[aria-hidden=true i]",
         )
       )
         continue;
-      parts.push(node.data);
+      if (
+        image &&
+        (!visible(node) || node.matches("[role=none i],[role=presentation i]"))
+      )
+        continue;
+      parts.push(image ? node.alt : node.data);
     }
     return parts.join(" ");
   }
@@ -102,6 +114,10 @@ function locate(action, name, origin, scope, choice) {
         : "";
     }
     if (el.labels?.length) return Array.from(el.labels, labelText).join(" ");
+    // These inputs display their value as a caption. Never use a field's
+    // contents or the value submitted by a checkbox or radio as its name.
+    if (el instanceof HTMLInputElement && buttonTypes.includes(el.type))
+      return el.getAttribute("value") ?? "";
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
       return el.placeholder;
     return labelText(el);

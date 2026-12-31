@@ -11,9 +11,16 @@ const reviewLevel = (config) =>
 // it once. `asksLess` is false until the bar has said so, and true after that or
 // after any choice in Settings, which then stays.
 const askLess = (config) =>
-  config.reviewMode === "all" && config.asksLess === undefined
+  config.provider !== "foundry" && // tomputer: 0.8.0 never saved a Foundry profile
+  config.reviewMode === "all" &&
+  config.asksLess === undefined
     ? { ...config, reviewMode: "matters", asksLess: false }
     : config;
+// Speech came to the Linux download later. For people who set up Opensky before
+// that, the microphone turns on when they press it, and their own speech server
+// goes on.
+const setUpBefore = (config, platform = process.platform) =>
+  platform === "linux" && !!config.onboarded && !config.speechIncluded;
 // Opening the bar starts listening, unless someone turned that off. A live
 // conversation sends sound and the screen away, so there it waits for a yes.
 const listensOnOpen = (config, { voiceHere, direct }) =>
@@ -351,4 +358,5 @@ module.exports = {
   reviewLevel,
   askLess,
   listensOnOpen,
+  setUpBefore,
 };

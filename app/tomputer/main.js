@@ -170,6 +170,7 @@ function preferences(saved, env = process.env) {
     autoListen: false,
     localVoice: false,
   };
+  if (Object.hasOwn(next, "wake")) next.wake = false;
   for (const slot of Object.values(slots)) delete next[slot];
   delete next.customBaseUrl;
   delete next.routerAudio;
@@ -201,7 +202,7 @@ function check(name, action, value) {
     (name === "setup" && ["listen", "checkWhisper"].includes(action)) ||
     (name === "permissions" && action === "askMic") ||
     (name === "set" &&
-      ["voice", "localVoice", "autoListen"].includes(action) &&
+      ["voice", "localVoice", "autoListen", "wake"].includes(action) &&
       value !== false)
   )
     throw Error("Choose a mode in Settings → Voice.");

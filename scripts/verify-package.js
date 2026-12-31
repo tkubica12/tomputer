@@ -110,6 +110,10 @@ function verifyResources(
     if (!entries.includes(file))
       throw Error("Missing application file: " + file);
   }
+  // tomputer: verify the controls-only bundle above, never a speech server.
+  const ported = tomputer
+    ? []
+    : verifyPrograms(root, electronPlatformName, cpu);
   if (electronPlatformName === "linux") {
     for (const name of ["gnome-portal.py", "pipewire.py"])
       if (!existsSync(join(root, "app.asar.unpacked", "app", name)))
@@ -118,10 +122,6 @@ function verifyResources(
         );
     return;
   }
-  // Voice must work on a computer with nothing else installed.
-  const ported = tomputer
-    ? []
-    : verifyPrograms(root, electronPlatformName, cpu);
   const name = "koffi-" + electronPlatformName + "-" + cpu;
   const binding = join(
     root,
